@@ -1,0 +1,58 @@
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Firebase config files (contain project-specific keys)
+GoogleService-Info.plist
+google-services.json
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files
+.env*.local
+.env.development
+.dev.vars
+
+# Wrangler local development state
+.wrangler/
+api/.wrangler/
+api/.dev.vars
+
+# typescript
+*.tsbuildinfo
+
+# Build artifacts
+build-*.aab
+
+# generated native folders
+/ios
+/android
+
+# Claude Code
+.claude/

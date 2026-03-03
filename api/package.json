@@ -1,0 +1,31 @@
+{
+  "name": "card-api",
+  "version": "1.0.0",
+  "description": "Card Keeper App API - Cloudflare Workers with Hono",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "deploy:prod": "wrangler deploy -e production",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "wrangler d1 migrations apply card-db --local",
+    "db:migrate:prod": "wrangler d1 migrations apply card-db --remote",
+    "db:studio": "drizzle-kit studio"
+  },
+  "dependencies": {
+    "@clerk/backend": "^1.2.0",
+    "@hono/zod-validator": "^0.2.2",
+    "drizzle-orm": "^0.31.0",
+    "hono": "^4.4.0",
+    "zod": "^3.23.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20240529.0",
+    "@types/better-sqlite3": "^7.6.11",
+    "better-sqlite3": "^11.0.0",
+    "drizzle-kit": "^0.22.0",
+    "drizzle-orm": "^0.31.0",
+    "typescript": "^5.4.0",
+    "wrangler": "^4.60.0"
+  }
+}

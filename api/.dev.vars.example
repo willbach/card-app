@@ -1,0 +1,3 @@
+CLERK_SECRET_KEY=sk_test_xxxxx
+R2_PUBLIC_URL=
+ENVIRONMENT=development

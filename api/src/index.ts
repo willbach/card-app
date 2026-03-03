@@ -1,0 +1,116 @@
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import { logger } from 'hono/logger';
+import { prettyJSON } from 'hono/pretty-json';
+import { secureHeaders } from 'hono/secure-headers';
+
+import { Env, Variables } from './types/env';
+import { createDb } from './lib/db';
+import { authMiddleware } from './middleware/auth';
+
+// Routes
+import cardsRoutes from './routes/cards';
+import cardImagesRoutes from './routes/cardImages';
+import tagsRoutes from './routes/tags';
+import albumsRoutes from './routes/albums';
+import eventsRoutes from './routes/events';
+import uploadsRoutes from './routes/uploads';
+
+const app = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+// Global middleware
+app.use('*', logger());
+app.use('*', prettyJSON());
+app.use('*', secureHeaders());
+
+// CORS configuration
+app.use('*', cors({
+  origin: (origin) => {
+    // Allow localhost for development
+    if (origin?.includes('localhost')) return origin;
+    // Allow Expo development
+    if (origin?.includes('exp://')) return origin;
+    // Allow production domain
+    if (origin?.includes('card-keeper.justinetien.com')) return origin;
+    if (origin?.includes('justinetien.com')) return origin;
+    return null;
+  },
+  allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowHeaders: ['Content-Type', 'Authorization'],
+  exposeHeaders: ['Content-Length'],
+  maxAge: 86400,
+  credentials: true,
+}));
+
+// Database middleware
+app.use('*', async (c, next) => {
+  const db = createDb(c.env.DB);
+  c.set('db', db);
+  return next();
+});
+
+// Auth middleware on /api/* routes
+app.use('/api/*', authMiddleware);
+
+// Health check
+app.get('/health', (c) => {
+  return c.json({
+    name: 'Card Keeper API',
+    version: '1.0.0',
+    status: 'healthy',
+    environment: c.env.ENVIRONMENT,
+  });
+});
+
+app.get('/api/health', (c) => {
+  return c.json({
+    name: 'Card Keeper API',
+    version: '1.0.0',
+    status: 'healthy',
+    environment: c.env.ENVIRONMENT,
+  });
+});
+
+// API Routes
+app.route('/api/cards', cardsRoutes);
+app.route('/api/cards', cardImagesRoutes); // /api/cards/:cardId/images
+app.route('/api/tags', tagsRoutes);
+app.route('/api/albums', albumsRoutes);
+app.route('/api/events', eventsRoutes);
+app.route('/api/uploads', uploadsRoutes);
+
+// 404 handler
+app.notFound((c) => {
+  return c.json({ error: 'Not found' }, 404);
+});
+
+// Error handler
+app.onError((err, c) => {
+  const method = c.req.method;
+  const path = new URL(c.req.url).pathname;
+  const errorMessage = err instanceof Error ? err.message : String(err);
+  const stack = err instanceof Error ? err.stack : undefined;
+
+  // Structured logging
+  console.error(JSON.stringify({
+    level: 'error',
+    timestamp: new Date().toISOString(),
+    method,
+    path,
+    error: errorMessage,
+    stack,
+    environment: c.env.ENVIRONMENT,
+  }));
+
+  if (c.env.ENVIRONMENT === 'production') {
+    return c.json({ error: 'Internal server error' }, 500);
+  }
+
+  if (err instanceof Error) {
+    return c.json({ error: err.message, stack: err.stack }, 500);
+  }
+
+  return c.json({ error: 'Internal server error' }, 500);
+});
+
+export default app;
