@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useAuth } from '@clerk/clerk-expo';
+import { useClerk } from '@clerk/clerk-expo';
 import { colors, spacing, fonts } from '../src/constants/theme';
 
 /**
@@ -11,26 +11,18 @@ import { colors, spacing, fonts } from '../src/constants/theme';
  */
 export default function SSOCallbackScreen() {
   const router = useRouter();
-  const { isSignedIn, isLoaded } = useAuth();
+  const clerk = useClerk();
 
   useEffect(() => {
-    if (Platform.OS !== 'web') {
-      router.replace('/(tabs)');
-      return;
-    }
-
-    if (isLoaded) {
-      if (isSignedIn) {
-        router.replace('/(tabs)');
-      } else {
-        router.replace('/(auth)/sign-in');
-      }
-    }
-  }, [isLoaded, isSignedIn, router]);
+    if (Platform.OS !== 'web') { router.replace('/'); return; }
+    void clerk.handleRedirectCallback({signInFallbackRedirectUrl:'/',signUpFallbackRedirectUrl:'/'})
+      .catch(()=>router.replace('/(auth)/sign-in'));
+  }, [clerk, router]);
 
   return (
     <View style={styles.container}>
-      <ActivityIndicator size="large" color={colors.primary} />
+       {Platform.OS==='web' && <View nativeID="clerk-captcha"/>}
+      <ActivityIndicator size="large"  color={colors.primary} />
       <Text style={styles.text}>Completing sign in...</Text>
     </View>
   );

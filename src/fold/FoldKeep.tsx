@@ -157,11 +157,12 @@ function Tabs({ current, route }: { current: string; route: Navigate }) {
   })}</View>;
 }
 
-export default function FoldKeep({ signedIn = false,scope }: { signedIn?: boolean; scope?:string }) {
+export default function FoldKeep({ signedIn = false,scope, sample }: { signedIn?: boolean; scope?:string; sample?:"home"|"albums"|"cards"|"people" }) {
   usePreferences();
   const [loaded,error] = useFonts({...fontFiles,...Ionicons.font});
   return <SafeAreaView style={s.safe}>
-    {!loaded && !error ? <ActivityIndicator color={color()} style={{flex:1}} /> : <Collection key={scope} scope={scope} signedIn={signedIn}/>}
+    {!loaded && !error ? <ActivityIndicator color={color()} style={{flex:1}} /> : sample ? <Collection demoTab={sample} exit={()=>router.replace('/(auth)/sign-in')}/> :
+      <Collection key={scope} scope={scope} signedIn={signedIn}/>}
   </SafeAreaView>;
 }
 
@@ -230,7 +231,7 @@ function Collection({signedIn=false,scope="preview",demoTab,exit}:{scope?:string
   };
   const update = (c: Card) => {
     const previous=cards.find(card=>card.id===c.id);
-    if(!demoTab&&previous&&(previous.thank||c.thank||previous.individualNotes||previous.draft)){
+    if(!demoTab&&previous){
       const record=thankRecord(c);
       if(JSON.stringify(record)!==JSON.stringify(thankRecord(previous)))editThanks(old=>new Map(old).set(c.id,record));
     }
@@ -249,8 +250,6 @@ function Collection({signedIn=false,scope="preview",demoTab,exit}:{scope?:string
       else if(name==='home'&&exit)exit(false);
       else if(name==='thanksDraft')setScreen({name:'thanks',data:typeof data==='object'&&cards.find(c=>c.id===data.id)?.thanked?'sent':undefined});
       else if(name==='draft') setScreen({name:'details',data});
-      else if(name==='membership')setScreen({name:'welcome'});
-      else if(name==='welcome')setScreen({name:'settings'});
       else setScreen({name:'home'});
       return true;
     });
@@ -267,7 +266,7 @@ function Collection({signedIn=false,scope="preview",demoTab,exit}:{scope?:string
         <Text style={s.label}>Demo collection</Text><Text style={[s.label,{color:color()}]}>Exit demo ×</Text>
       </Pressable>}
       <View style={[s.container,name==='scan'&&{maxWidth:960},(!!viewing||!!editing||!!scanCard)&&{display:'none'}]}>
-        {signedIn && name!=='scan' && <Pressable style={s.banner} onPress={()=>router.back()}>
+        {signedIn && name!=='scan' && <Pressable style={s.banner} onPress={()=>router.canGoBack()?router.back():router.replace('/(tabs)')}>
           <Text style={s.label}>Return to account</Text>
         </Pressable>}
         <View style={{flex:1}}>
@@ -284,7 +283,7 @@ function Collection({signedIn=false,scope="preview",demoTab,exit}:{scope?:string
         {!!toast&&name==='home'&&<View pointerEvents="none" style={{position:'absolute',bottom:86,alignSelf:'center',backgroundColor:'#432F27',borderRadius:24,maxWidth:'92%',paddingHorizontal:20,paddingVertical:12}}>
           <Text accessibilityLiveRegion="polite" style={[s.label,{color:'white',textAlign:'center'}]}>{toast}</Text>
         </View>}
-        {!['scan','welcome','membership'].includes(name) && <Tabs current={active} route={route}/>}
+        {name!=='scan' && <Tabs current={active} route={route}/>}
       </View>
       {editing && <View style={[s.container,((!!viewing&&!returnViewer)||!!scanCard)&&{display:'none'}]}>
         <Sections name="details" data={editing} cards={cards} route={route} update={update} />

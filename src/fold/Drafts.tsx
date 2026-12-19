@@ -1,3 +1,4 @@
+import {usePortraitCatalog} from './PersonPhotos';
 import {statusFor,type ThankRecord} from './senders';
 import React,{createContext,useContext,useEffect,useState,useSyncExternalStore} from 'react';
 import {AppState,Pressable,StyleSheet,Text,View} from 'react-native';
@@ -55,6 +56,8 @@ export function SaveStrip({id,exit,busy}:{id:string;exit:()=>void;busy:boolean})
 export function CloudLibrary({setCards,thankEdits}:{setCards:React.Dispatch<React.SetStateAction<Card[]>>;thankEdits:Map<string,ThankRecord>}){
   const book=useBook();
   const albums=useAlbums();
+  const {photos,update:restorePhotos}=usePortraitCatalog();
+  const previousPhotos=React.useRef(photos);
   const savedRevision=React.useRef(0);
   const lastThankEdits=React.useRef(thankEdits);
   const loadedNotes=React.useRef(new Map<string,ThankRecord>());
@@ -66,6 +69,11 @@ export function CloudLibrary({setCards,thankEdits}:{setCards:React.Dispatch<Reac
       const merged=new Map<string,(typeof incoming.snapshots)[number]['albums'][number]>();
       const sections=new Map<string,string>();
       for(const data of incoming.snapshots){
+        if(data.catalog && data.portraits && !photos.size){
+          const restored=new Map(data.portraits.map(([key,image])=>[key,image?.uri??null]));
+          previousPhotos.current=restored;
+          restorePhotos(restored);
+        }
         for(const [id,record] of data.thankYous??[])if(!loadedNotes.current.has(id))loadedNotes.current.set(id,record);
         for(const [id,name] of data.catalog??[])if(!sections.has(id))sections.set(id,name);
         for(const item of data.albums)if(!merged.has(item[0]))merged.set(item[0],item);
@@ -86,14 +94,15 @@ export function CloudLibrary({setCards,thankEdits}:{setCards:React.Dispatch<Reac
     }
     if(book.listing||book.listError||!book.catalogReady)return;
     const libraryChanged=savedRevision.current!==albums.revision;
-    if(!libraryChanged&&lastThankEdits.current===thankEdits)return;
+    if(!libraryChanged&&lastThankEdits.current===thankEdits&&previousPhotos.current===photos)return;
+    previousPhotos.current=photos;
     savedRevision.current=albums.revision;
     lastThankEdits.current=thankEdits;
     const notes=new Map([...loadedNotes.current,...thankEdits]);
-    book.put(catalogId,{schema:1,completed:[],thankYous:[...notes],catalog:albums.children.map(id=>[id,albums.childName(id)]),
+    book.put(catalogId,{schema:1,completed:[],portraits:[...photos].map(([key,uri])=>[key,uri?{uri}:null]),thankYous:[...notes],catalog:albums.children.map(id=>[id,albums.childName(id)]),
       albums:albums.backup([...albums.records.keys()])});
     if(libraryChanged)void book.flush(catalogId);
-  },[book,revision,albums,setCards,thankEdits]);
+  },[book,revision,albums,setCards,thankEdits,photos,restorePhotos]);
   return null;
 }
 

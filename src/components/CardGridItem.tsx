@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable, Dimensions } from 'react-native';
-import { Image } from 'expo-image';
+import { PrivateImage } from './PrivateImage';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Card } from '../types/card';
@@ -36,8 +36,8 @@ export function CardGridItem({ card, onPress }: CardGridItemProps) {
     <Pressable style={styles.container} onPress={handlePress}>
       <View style={styles.imageContainer}>
         {frontImage ? (
-          <Image
-            source={{ uri: frontImage.imageUrl }}
+          <PrivateImage
+            path={frontImage.imageUrl}
             style={styles.image}
             contentFit="cover"
             transition={200}

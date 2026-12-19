@@ -7,7 +7,7 @@ import { ClerkProvider, ClerkLoaded } from '@clerk/clerk-expo';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as WebBrowser from 'expo-web-browser';
 import { ToastProvider } from '../src/context/ToastContext';
-import { AuthProvider } from '../src/context/AuthContext';
+import { AuthProvider, useAuthContext } from '../src/context/AuthContext';
 import { tokenCache } from '../src/lib/tokenCache';
 import { colors } from '../src/constants/theme';
 
@@ -53,17 +53,7 @@ export default function RootLayout() {
             <AuthProvider>
               <ToastProvider>
                 <StatusBar style="dark" />
-                <Stack
-                  screenOptions={{
-                    headerShown: false,
-                    contentStyle: { backgroundColor: colors.background },
-                  }}
-                >
-                  <Stack.Screen name="index" />
-                  <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-                  <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                  <Stack.Screen name="sso-callback" options={{ headerShown: false }} />
-                </Stack>
+                <AccountRoutes/>
               </ToastProvider>
             </AuthProvider>
           </SafeAreaProvider>
@@ -71,4 +61,24 @@ export default function RootLayout() {
       </ClerkProvider>
     </GestureHandlerRootView>
   );
+}
+
+function AccountRoutes(){
+  const {isLoaded,isSignedIn,userId}=useAuthContext();
+  if(!isLoaded)return <ActivityIndicator style={{flex:1}}/>;
+  return <Stack key={userId??'guest'} screenOptions={{headerShown:false}}>
+    <Stack.Screen name="index"/>
+    <Stack.Screen name="home"/>
+    <Stack.Screen name="sso-callback"/>
+    <Stack.Protected guard={!isSignedIn}><Stack.Screen name="(auth)"/><Stack.Screen name="demo"/></Stack.Protected>
+    <Stack.Protected guard={isSignedIn}>
+      <Stack.Screen name="(tabs)"/>
+      <Stack.Screen name="preview"/>
+      <Stack.Screen name="album/[id]"/>
+      <Stack.Screen name="event/[id]"/>
+      <Stack.Screen name="card/[id]"/>
+      <Stack.Screen name="card/create"/>
+      <Stack.Screen name="card/tag-organize"/>
+    </Stack.Protected>
+  </Stack>;
 }

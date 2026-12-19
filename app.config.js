@@ -15,9 +15,13 @@ module.exports = {
     },
     ios: {
       supportsTablet: true,
-      bundleIdentifier: "com.cardkeeper.app",
+      bundleIdentifier: "com.williamgalebach.foldandkeep",
+      appleTeamId: "QA5Q4KR5J5",
+      usesAppleSignIn: true,
       infoPlist: {
-        ITSAppUsesNonExemptEncryption: false
+        ITSAppUsesNonExemptEncryption: false,
+        NSCameraUsageDescription: "Scan your greeting cards with the camera.",
+        NSPhotoLibraryUsageDescription: "Choose card images and photos for your collection."
       },
       buildNumber: "1"
     },
@@ -50,11 +54,16 @@ module.exports = {
       }
     },
     plugins: [
+      "./plugins/ios-minimum",
+      "./plugins/ios-scene",
       "expo-router",
       "expo-secure-store",
       "expo-notifications",
-      "expo-image-picker",
-      ["expo-calendar", { calendarPermission: false, remindersPermission: false }]
+      "expo-font",
+      "expo-apple-authentication",
+      ["expo-image-picker", { photosPermission: "Choose card images and photos for your collection.", cameraPermission: "Scan your greeting cards with the camera.", microphonePermission: false }],
+      ["expo-calendar", { calendarPermission: "Add a card occasion to your calendar when you choose to save it.",
+        remindersPermission: "Help you remember when to send a card." }]
     ]
   }
 };

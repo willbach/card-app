@@ -41,11 +41,14 @@ test('new edits during upload win, errors can retry, stale changes never overwri
   book.put(key,snapshot());await book.flush(key);
   assert.equal(book.entries.get(key).status,'conflict');
 });
-test('actual local Worker roundtrip and discarding a batch preserves its earlier completed card',{skip:!process.env.LOCAL_DRAFT_TEST},async()=>{
+test('actual local Worker roundtrip and discarding a batch preserves its earlier completed card',async t=>{
+  const {draftWorker}=await import('../api/tests/draft-worker.mjs');
+  const {mf}=await draftWorker();
+  t.after(()=>mf.dispose());
   const request=async(path,method='GET',body)=>{
     const image=path.includes('/images/');
-    const response=await fetch('http://127.0.0.1:8795/api/drafts'+path,{method,headers:{
-      Authorization:'Bearer test-account','Content-Type':image?'image/jpeg':'application/json'},
+    const response=await mf.dispatchFetch('http://local/api/drafts'+path,{method,headers:{
+      'test-user':'test-account','Content-Type':image?'image/jpeg':'application/json'},
       body:image?body:JSON.stringify(body)});
     if(!response.ok)throw Error(String(response.status));
     return image&&method==='GET'?response.arrayBuffer():response.json();

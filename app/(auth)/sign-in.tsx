@@ -1,26 +1,14 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { View, Text, StyleSheet, TextInput, ActivityIndicator, Platform, Image } from 'react-native';
+import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, ActivityIndicator, Platform, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { useSSO, useSignIn, useSignUp, useAuth } from '@clerk/clerk-expo';
-import * as WebBrowser from 'expo-web-browser';
+import { useSignInWithApple, useClerk, useSSO, useSignIn, useSignUp, useAuth } from '@clerk/clerk-expo';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Linking from 'expo-linking';
 import Svg, { Path } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { PageContainer } from '../../src/components/PageContainer';
 import { colors, spacing, borderRadius, fonts } from '../../src/constants/theme';
-
-// Apple Logo Icon
-function AppleIcon({ size = 20 }: { size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09l.01-.01zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z"
-        fill="#000000"
-      />
-    </Svg>
-  );
-}
 
 // Google Logo Icon
 function GoogleIcon({ size = 20 }: { size?: number }) {
@@ -47,7 +35,6 @@ function GoogleIcon({ size = 20 }: { size?: number }) {
 }
 
 // Required for OAuth on native
-WebBrowser.maybeCompleteAuthSession();
 
 const getRedirectUrl = () => {
   if (Platform.OS === 'web') {
@@ -67,35 +54,37 @@ interface AuthButtonProps {
 function AuthButton({ title, onPress, icon, disabled, variant = 'secondary' }: AuthButtonProps) {
   const isPrimary = variant === 'primary';
   return (
-    <View
+    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
       style={[
         styles.authButton,
         isPrimary ? styles.authButtonPrimary : styles.authButtonSecondary,
         disabled && styles.authButtonDisabled,
       ]}
     >
-      <Text
-        onPress={disabled ? undefined : onPress}
-        style={[styles.authButtonInner]}
-      >
+
         <View style={styles.authButtonContent}>
           {icon}
           <Text style={[styles.authButtonText, isPrimary && styles.authButtonTextPrimary]}>
             {title}
           </Text>
         </View>
-      </Text>
-    </View>
+    </Pressable>
   );
 }
 
 export default function SignInScreen() {
   const router = useRouter();
   const { isSignedIn, isLoaded: authLoaded } = useAuth();
+  const clerk = useClerk();
+  const {startAppleAuthenticationFlow}=useSignInWithApple();
   const { startSSOFlow } = useSSO();
   const { signIn, isLoaded: signInLoaded } = useSignIn();
   const { signUp, isLoaded: signUpLoaded } = useSignUp();
 
+  const [mode, setMode] = useState<'login'|'register'>('login');
+  const [verifying,setVerifying] = useState(false);
+  const [code,setCode] = useState('');
+  const [password,setPassword] = useState('');
   const [email, setEmail] = useState('');
   const [showEmailInput, setShowEmailInput] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -112,26 +101,27 @@ export default function SignInScreen() {
     setIsLoading(true);
     setError(null);
     try {
-      const { createdSessionId, setActive } = await startSSOFlow({
-        strategy: 'oauth_apple',
-        redirectUrl: getRedirectUrl(),
-      });
+      const { createdSessionId, setActive } = await startAppleAuthenticationFlow();
       if (createdSessionId && setActive) {
         await setActive({ session: createdSessionId });
         router.replace('/(tabs)');
       }
     } catch (err: any) {
-      console.error('Apple SSO error:', err);
+      if (err.code==='ERR_REQUEST_CANCELED')return;
       setError(err.errors?.[0]?.message || 'Failed to sign in with Apple');
     } finally {
       setIsLoading(false);
     }
-  }, [startSSOFlow, router]);
+  }, [startAppleAuthenticationFlow, router]);
 
   const handleGoogleSignIn = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
+      if (Platform.OS === 'web') {
+        await signIn?.authenticateWithRedirect({strategy:'oauth_google',redirectUrl:getRedirectUrl(),redirectUrlComplete:window.location.origin});
+        return;
+      }
       const { createdSessionId, setActive } = await startSSOFlow({
         strategy: 'oauth_google',
         redirectUrl: getRedirectUrl(),
@@ -141,72 +131,56 @@ export default function SignInScreen() {
         router.replace('/(tabs)');
       }
     } catch (err: any) {
-      console.error('Google SSO error:', err);
+      if (err.code==='ERR_REQUEST_CANCELED')return;
       setError(err.errors?.[0]?.message || err.message || 'Failed to sign in with Google');
     } finally {
       setIsLoading(false);
     }
-  }, [startSSOFlow, router]);
+  }, [startSSOFlow, router, signIn]);
 
-  const handleEmailSignIn = useCallback(async () => {
-    if (!showEmailInput) {
-      setShowEmailInput(true);
-      return;
-    }
-    if (!email || !signInLoaded || !signUpLoaded) return;
-
-    setIsLoading(true);
+  async function handleEmailSignIn() {
+    if (!showEmailInput) { setShowEmailInput(true); return; }
+    if (!signInLoaded || !signUpLoaded || isLoading) return;
     setError(null);
-
+    setIsLoading(true);
     try {
-      const signInAttempt = await signIn!.create({
-        identifier: email,
-      });
-
-      const emailLinkFactor = signInAttempt.supportedFirstFactors?.find(
-        (f) => f.strategy === 'email_link'
-      );
-
-      if (emailLinkFactor && 'emailAddressId' in emailLinkFactor) {
-        await signIn!.prepareFirstFactor({
-          strategy: 'email_link',
-          emailAddressId: emailLinkFactor.emailAddressId,
-          redirectUrl: Linking.createURL('/(tabs)', { scheme: 'card-app' }),
-        });
-        setError('Check your email for a sign-in link!');
+      if (verifying) {
+        const result = mode === 'login'
+          ? await signIn.attemptFirstFactor({strategy:'email_code',code:code.trim()})
+          : await signUp.attemptEmailAddressVerification({code:code.trim()});
+        if (result.status !== 'complete' || !result.createdSessionId)
+          throw Error('More verification is required. Try signing in again.');
+        await clerk.setActive({session:result.createdSessionId});
+        return;
       }
-    } catch (err: any) {
-      if (err.errors?.[0]?.code === 'form_identifier_not_found') {
-        try {
-          await signUp!.create({ emailAddress: email });
-          await signUp!.prepareEmailAddressVerification({
-            strategy: 'email_link',
-            redirectUrl: Linking.createURL('/(tabs)', { scheme: 'card-app' }),
-          });
-          setError('Check your email for a verification link!');
-        } catch (signUpErr: any) {
-          setError(signUpErr.errors?.[0]?.message || 'Failed to create account');
-        }
+      if (mode === 'register') {
+        await signUp.create({emailAddress:email.trim(),password});
+        await signUp.prepareEmailAddressVerification({strategy:'email_code'});
+        setPassword('');
       } else {
-        setError(err.errors?.[0]?.message || 'Failed to sign in');
+        const attempt = await signIn.create({identifier:email.trim()});
+        const factor = attempt.supportedFirstFactors?.find(f=>f.strategy==='email_code');
+        if (!factor || !('emailAddressId' in factor)) throw Error('Email codes are unavailable for this account.');
+        await signIn.prepareFirstFactor({strategy:'email_code',emailAddressId:factor.emailAddressId});
       }
-    } finally {
-      setIsLoading(false);
-    }
-  }, [email, showEmailInput, signIn, signUp, signInLoaded, signUpLoaded]);
+      setVerifying(true);
+    } catch (e:any) {
+      setError(e.errors?.[0]?.longMessage || e.message || 'Please try again.');
+    } finally { setIsLoading(false); }
+  }
 
   return (
     <SafeAreaView style={styles.container}>
       <PageContainer>
-        <View style={styles.content}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content,{flex:undefined,flexGrow:1,paddingVertical:24}]}>
           <View style={styles.innerContent}>
             {/* Logo Section */}
             <View style={styles.logoSection}>
               <Image
-                source={require('../../assets/icon.png')}
+                source={require('../../assets/fold/app-icon.png')}
                 style={styles.logoImage}
               />
-              <Text style={styles.appName}>Card Keeper</Text>
+              <Text style={styles.appName}>Fold &amp; Keep</Text>
               <Text style={styles.tagline}>Save your greeting & holiday cards</Text>
             </View>
 
@@ -221,13 +195,11 @@ export default function SignInScreen() {
 
             {/* Auth Buttons */}
             <View style={styles.buttonSection}>
-              <AuthButton
-                title="Continue with Apple"
-                onPress={handleAppleSignIn}
-                icon={<AppleIcon size={20} />}
-                disabled={isLoading}
-              />
-
+              {Platform.OS==='ios' && <AppleAuthentication.AppleAuthenticationButton
+                buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+                buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+                cornerRadius={12} style={{width:'100%',height:50}}
+                onPress={()=>{if(!isLoading)void handleAppleSignIn();}}/>}
               <AuthButton
                 title="Continue with Google"
                 onPress={handleGoogleSignIn}
@@ -235,7 +207,7 @@ export default function SignInScreen() {
                 disabled={isLoading}
               />
 
-              {showEmailInput && (
+              {showEmailInput && !verifying && (
                 <TextInput
                   style={styles.emailInput}
                   placeholder="Enter your email"
@@ -249,24 +221,41 @@ export default function SignInScreen() {
                 />
               )}
 
+              {showEmailInput && mode==='register' && !verifying &&
+                <TextInput style={styles.emailInput} placeholder="Create a password" value={password}
+                  secureTextEntry textContentType="newPassword" onChangeText={setPassword}/>}
+              {verifying && <>
+                <Text>Enter the code sent to {email.trim()}.</Text>
+                <TextInput style={styles.emailInput} placeholder="Verification code" value={code}
+                  textContentType="oneTimeCode" keyboardType="number-pad" onChangeText={setCode}/>
+              </>}
               <AuthButton
-                title={isLoading ? 'Loading...' : (showEmailInput ? 'Send Magic Link' : 'Continue with Email')}
+                title={isLoading ? 'Loading...' : verifying ? 'Verify code' : showEmailInput ? 'Send code' : 'Continue with Email'}
                 onPress={handleEmailSignIn}
                 icon={isLoading ? <ActivityIndicator size="small" color={colors.textPrimary} /> : <Ionicons name="mail-outline" size={20} color={colors.textPrimary} />}
-                disabled={isLoading || (showEmailInput && !email)}
+                disabled={isLoading || (showEmailInput && (!email.trim() || (verifying ? !code.trim() : mode==='register' && !password)))}
               />
+              {showEmailInput && <Pressable disabled={isLoading} onPress={()=>{
+                if(!verifying)setMode(mode==='login'?'register':'login');
+                setCode('');setPassword('');setVerifying(false);setError(null);
+              }}><Text style={[styles.termsLink,{textAlign:'center',padding:10}]}>
+                {verifying?'Change email or request a new code':mode==='login'?'Create an account':'I already have an account'}
+              </Text></Pressable>}
+              {Platform.OS==='web' && <View nativeID="clerk-captcha"/>}
             </View>
 
-            {/* Terms */}
+            <Pressable accessibilityRole="button" disabled={isLoading} onPress={()=>router.push('/demo')}>
+              <Text style={[styles.termsLink,{textAlign:'center',padding:12}]}>Explore the sample collection</Text>
+            </Pressable>
             <View style={styles.termsSection}>
               <Text style={styles.termsText}>
-                By continuing, you agree to our{' '}
-                <Text style={styles.termsLink}>Terms</Text> and{' '}
-                <Text style={styles.termsLink}>Privacy Policy</Text>
+                <Text style={styles.termsLink} onPress={()=>Linking.openURL('https://card-keeper.justinetien.com/privacy')}>Privacy Policy</Text>
+                {'   ·   '}
+                <Text style={styles.termsLink} onPress={()=>Linking.openURL('https://card-keeper.justinetien.com/support')}>Support</Text>
               </Text>
             </View>
           </View>
-        </View>
+        </ScrollView>
       </PageContainer>
     </SafeAreaView>
   );
@@ -295,7 +284,7 @@ const styles = StyleSheet.create({
     width: 144,
     height: 144,
     borderRadius: 36,
-    marginBottom: -144 * 0.15,
+    marginBottom: 12,
   },
   appName: {
     fontSize: fonts.sizes.xxl,

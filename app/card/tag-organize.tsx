@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator } from
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
+import { PrivateImage } from '../../src/components/PrivateImage';
 import { cardsApi, tagsApi } from '../../src/lib/api';
 import { useCard, useTags } from '../../src/hooks/useApi';
 import { useToast } from '../../src/context/ToastContext';
@@ -125,7 +125,7 @@ export default function TagOrganizeScreen() {
           <View style={styles.thumbnailRow}>
             <View style={styles.thumbnail}>
               {frontImage ? (
-                <Image source={{ uri: frontImage.imageUrl }} style={styles.thumbnailImage} contentFit="cover" />
+                <PrivateImage path={frontImage.imageUrl} style={styles.thumbnailImage} contentFit="cover" />
               ) : (
                 <Ionicons name="image-outline" size={24} color={colors.border} />
               )}

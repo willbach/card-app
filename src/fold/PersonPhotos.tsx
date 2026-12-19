@@ -10,6 +10,7 @@ import directories from './people';
 type Photos=Map<string,string|null>;
 const Portraits=createContext<{photos:Photos;update:React.Dispatch<React.SetStateAction<Photos>>}|null>(null);
 
+export function usePortraitCatalog(){return useContext(Portraits)!;}
 // The collection owns the thumbnails, separate from synced planner records.
 // Replacing or removing a photo drops the previous image. A null value also
 // clears the built-in photo for the sample contact without changing user data.

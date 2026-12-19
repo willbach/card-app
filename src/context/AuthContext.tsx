@@ -21,7 +21,7 @@ const AuthContext = createContext<AuthContextType | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const { isLoaded, isSignedIn, userId, signOut, getToken } = useAuth();
   const { user } = useUser();
-  const [tokenSet, setTokenSet] = useState(false);
+  const [tokenOwner, setTokenOwner] = useState<string|null>();
 
   // Use a ref for the signOut function so the 401 handler always has the latest
   const signOutRef = useRef(signOut);
@@ -54,10 +54,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Keep the API client's auth token in sync with Clerk
   useEffect(() => {
+    let active=true;
     const syncToken = async () => {
       if (isSignedIn) {
         try {
           const token = await getToken();
+          if (!active) return;
           setAuthToken(token);
           setAuthTokenGetter(async () => {
             try {
@@ -66,24 +68,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               return null;
             }
           });
-          setTokenSet(true);
+          setTokenOwner(userId ?? null);
         } catch (e) {
-          console.error('Failed to get token:', e);
+          if (!active) return;
           setAuthToken(null);
           setAuthTokenGetter(null);
-          setTokenSet(true);
+          setTokenOwner(userId ?? null);
         }
       } else {
         setAuthToken(null);
         setAuthTokenGetter(null);
-        setTokenSet(true);
+        setTokenOwner(userId ?? null);
       }
     };
 
     if (isLoaded) {
       syncToken();
     }
-  }, [isLoaded, isSignedIn, getToken]);
+    return ()=>{active=false;};
+  }, [isLoaded, isSignedIn, userId, getToken]);
 
   const handleSignOut = async () => {
     if(userId){
@@ -96,7 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const value: AuthContextType = {
-    isLoaded: isLoaded && tokenSet,
+    isLoaded: isLoaded && tokenOwner===(userId??null),
     isSignedIn: isSignedIn ?? false,
     userId: userId ?? null,
     user: user ? {

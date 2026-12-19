@@ -56,3 +56,5 @@ build-*.aab
 
 # Claude Code
 .claude/
+
+*.ipa

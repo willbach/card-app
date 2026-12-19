@@ -107,7 +107,10 @@ export const outstanding=(card:Card)=>!card.thank||card.sent?0:individual(card)?
 // right card. Never copy full photos or unrelated card data into the catalog.
 export function thankRecord(card:Card){
   const {sender,additionalSenders,sent,thank,thanked,thankMode,sharedThanked,individualNotes,draft,gift,reminder}=card;
-  return {sender,additionalSenders:additionalSenders??[],sent,thank,thanked,thankMode:thankMode??'shared',
+  return {title:card.title,date:card.date,favorite:card.favorite,album:card.album,albums:card.albums,
+    occasion:card.occasion,event:card.event,recipient:card.recipient,recipientChildId:card.recipientChildId,
+    relationship:card.relationship,tags:card.tags,memory:card.memory,
+    sender,additionalSenders:additionalSenders??[],sent,thank,thanked,thankMode:thankMode??'shared',
     sharedThanked:!!sharedThanked,individualNotes:individualNotes??[],draft,gift,reminder};
 }
 export type ThankRecord=ReturnType<typeof thankRecord>;

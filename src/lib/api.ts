@@ -1,8 +1,9 @@
+import { Platform } from 'react-native';
 import { Card, CardImage, CardImageType, Tag, Album, CardEvent } from '../types/card';
 import { CardFilters } from '../types/api';
 
 // API base URL - empty string in production (same-origin), localhost for dev
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8787';
+export const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8787';
 
 // Token storage (will be set by Clerk)
 let authToken: string | null = null;
@@ -132,19 +133,25 @@ export const cardsApi = {
   list: async (filters?: CardFilters): Promise<Card[]> => {
     const params = new URLSearchParams();
     if (filters?.occasion) params.set('occasion', filters.occasion);
-    if (filters?.isFavorite !== undefined) params.set('is_favorite', String(filters.isFavorite));
-    if (filters?.isArchived !== undefined) params.set('is_archived', String(filters.isArchived));
-    if (filters?.tagId) params.set('tag_id', filters.tagId);
+    if (filters?.isFavorite !== undefined) params.set('favorite', String(filters.isFavorite));
+    if (filters?.isArchived !== undefined) params.set('archived', String(filters.isArchived));
+
     if (filters?.search) params.set('search', filters.search);
-    if (filters?.sort) params.set('sort', filters.sort);
-    const query = params.toString();
-    const res = await apiFetch<{ data: Card[] }>(`/api/cards${query ? `?${query}` : ''}`);
-    return res.data;
+    if (filters?.sort === 'sender_asc') { params.set('sort','sender_name'); params.set('order','asc'); }
+    const cards: Card[] = [];
+    params.set('limit', '100');
+    while (true) {
+      params.set('offset', String(cards.length));
+      const page = await apiFetch<{cards:Card[]; total:number}>(`/api/cards?${params}`);
+      cards.push(...page.cards);
+      if (!page.cards.length || cards.length >= page.total) break;
+    }
+    return filters?.tagId ? cards.filter(c => c.tags.some(t => t.id === filters.tagId)) : cards;
   },
 
   get: async (id: string): Promise<Card> => {
-    const res = await apiFetch<{ data: Card }>(`/api/cards/${id}`);
-    return res.data;
+    const res = await apiFetch<Card>(`/api/cards/${id}`);
+    return res;
   },
 
   create: async (data: {
@@ -154,11 +161,11 @@ export const cardsApi = {
     senderName?: string;
     receivedDate?: string;
   }): Promise<Card> => {
-    const res = await apiFetch<{ data: Card }>('/api/cards', {
+    const res = await apiFetch<Card>('/api/cards', {
       method: 'POST',
       body: JSON.stringify(data),
     });
-    return res.data;
+    return res;
   },
 
   update: async (id: string, data: {
@@ -168,11 +175,11 @@ export const cardsApi = {
     senderName?: string;
     receivedDate?: string;
   }): Promise<Card> => {
-    const res = await apiFetch<{ data: Card }>(`/api/cards/${id}`, {
+    const res = await apiFetch<Card>(`/api/cards/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
     });
-    return res.data;
+    return res;
   },
 
   delete: async (id: string): Promise<void> => {
@@ -180,23 +187,22 @@ export const cardsApi = {
   },
 
   toggleFavorite: async (id: string): Promise<Card> => {
-    const res = await apiFetch<{ data: Card }>(`/api/cards/${id}/favorite`, {
-      method: 'POST',
+    const res = await apiFetch<Card>(`/api/cards/${id}/favorite`, {
+      method: 'PATCH',
     });
-    return res.data;
+    return res;
   },
 
   toggleArchive: async (id: string): Promise<Card> => {
-    const res = await apiFetch<{ data: Card }>(`/api/cards/${id}/archive`, {
-      method: 'POST',
+    const res = await apiFetch<Card>(`/api/cards/${id}/archive`, {
+      method: 'PATCH',
     });
-    return res.data;
+    return res;
   },
 
   addTag: async (cardId: string, tagId: string): Promise<void> => {
-    await apiFetch<void>(`/api/cards/${cardId}/tags`, {
+    await apiFetch<void>(`/api/cards/${cardId}/tags/${tagId}`, {
       method: 'POST',
-      body: JSON.stringify({ tagId }),
     });
   },
 
@@ -214,18 +220,10 @@ export const cardImagesApi = {
     const formData = new FormData();
     formData.append('imageType', imageType);
 
-    // Create file blob from URI
-    const filename = imageUri.split('/').pop() || 'photo.jpg';
-    const match = /\.(\w+)$/.exec(filename);
-    const type = match ? `image/${match[1]}` : 'image/jpeg';
-    formData.append('image', {
-      uri: imageUri,
-      name: filename,
-      type,
-    } as any);
+    await appendImage(formData, imageUri);
 
-    const res = await apiUpload<{ data: CardImage }>(`/api/cards/${cardId}/images`, formData);
-    return res.data;
+    const res = await apiUpload<CardImage>(`/api/cards/${cardId}/images`, formData);
+    return res;
   },
 
   delete: async (cardId: string, imageId: string): Promise<void> => {
@@ -246,24 +244,24 @@ export const cardImagesApi = {
 
 export const tagsApi = {
   list: async (): Promise<Tag[]> => {
-    const res = await apiFetch<{ data: Tag[] }>('/api/tags');
-    return res.data;
+    const res = await apiFetch<{ tags: Tag[] }>('/api/tags');
+    return res.tags;
   },
 
   create: async (data: { name: string; color?: string }): Promise<Tag> => {
-    const res = await apiFetch<{ data: Tag }>('/api/tags', {
+    const res = await apiFetch<Tag>('/api/tags', {
       method: 'POST',
       body: JSON.stringify(data),
     });
-    return res.data;
+    return res;
   },
 
   update: async (id: string, data: { name?: string; color?: string }): Promise<Tag> => {
-    const res = await apiFetch<{ data: Tag }>(`/api/tags/${id}`, {
+    const res = await apiFetch<Tag>(`/api/tags/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
     });
-    return res.data;
+    return res;
   },
 
   delete: async (id: string): Promise<void> => {
@@ -275,29 +273,29 @@ export const tagsApi = {
 
 export const albumsApi = {
   list: async (): Promise<Album[]> => {
-    const res = await apiFetch<{ data: Album[] }>('/api/albums');
-    return res.data;
+    const res = await apiFetch<{ albums: Album[] }>('/api/albums');
+    return res.albums;
   },
 
   get: async (id: string): Promise<Album & { cards: Card[] }> => {
-    const res = await apiFetch<{ data: Album & { cards: Card[] } }>(`/api/albums/${id}`);
-    return res.data;
+    const res = await apiFetch<{ album: Album; cards: Card[] }>(`/api/albums/${id}`);
+    return { ...res.album, cards: res.cards };
   },
 
   create: async (data: { name: string; description?: string }): Promise<Album> => {
-    const res = await apiFetch<{ data: Album }>('/api/albums', {
+    const res = await apiFetch<Album>('/api/albums', {
       method: 'POST',
       body: JSON.stringify(data),
     });
-    return res.data;
+    return res;
   },
 
   update: async (id: string, data: { name?: string; description?: string }): Promise<Album> => {
-    const res = await apiFetch<{ data: Album }>(`/api/albums/${id}`, {
+    const res = await apiFetch<Album>(`/api/albums/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
     });
-    return res.data;
+    return res;
   },
 
   delete: async (id: string): Promise<void> => {
@@ -305,9 +303,8 @@ export const albumsApi = {
   },
 
   addCard: async (albumId: string, cardId: string): Promise<void> => {
-    await apiFetch<void>(`/api/albums/${albumId}/cards`, {
+    await apiFetch<void>(`/api/albums/${albumId}/cards/${cardId}`, {
       method: 'POST',
-      body: JSON.stringify({ cardId }),
     });
   },
 
@@ -322,29 +319,29 @@ export const albumsApi = {
 
 export const eventsApi = {
   list: async (): Promise<CardEvent[]> => {
-    const res = await apiFetch<{ data: CardEvent[] }>('/api/events');
-    return res.data;
+    const res = await apiFetch<{ events: CardEvent[] }>('/api/events');
+    return res.events;
   },
 
   get: async (id: string): Promise<CardEvent & { cards: Card[] }> => {
-    const res = await apiFetch<{ data: CardEvent & { cards: Card[] } }>(`/api/events/${id}`);
-    return res.data;
+    const res = await apiFetch<{ event: CardEvent; cards: Card[] }>(`/api/events/${id}`);
+    return { ...res.event, cards: res.cards };
   },
 
   create: async (data: { name: string; date?: string; description?: string }): Promise<CardEvent> => {
-    const res = await apiFetch<{ data: CardEvent }>('/api/events', {
+    const res = await apiFetch<CardEvent>('/api/events', {
       method: 'POST',
       body: JSON.stringify(data),
     });
-    return res.data;
+    return res;
   },
 
   update: async (id: string, data: { name?: string; date?: string; description?: string }): Promise<CardEvent> => {
-    const res = await apiFetch<{ data: CardEvent }>(`/api/events/${id}`, {
+    const res = await apiFetch<CardEvent>(`/api/events/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
     });
-    return res.data;
+    return res;
   },
 
   delete: async (id: string): Promise<void> => {
@@ -352,9 +349,8 @@ export const eventsApi = {
   },
 
   addCard: async (eventId: string, cardId: string): Promise<void> => {
-    await apiFetch<void>(`/api/events/${eventId}/cards`, {
+    await apiFetch<void>(`/api/events/${eventId}/cards/${cardId}`, {
       method: 'POST',
-      body: JSON.stringify({ cardId }),
     });
   },
 
@@ -370,15 +366,22 @@ export const eventsApi = {
 export const uploadsApi = {
   uploadImage: async (imageUri: string): Promise<{ url: string }> => {
     const formData = new FormData();
-    const filename = imageUri.split('/').pop() || 'photo.jpg';
-    const match = /\.(\w+)$/.exec(filename);
-    const type = match ? `image/${match[1]}` : 'image/jpeg';
-    formData.append('image', {
-      uri: imageUri,
-      name: filename,
-      type,
-    } as any);
+    await appendImage(formData, imageUri);
 
     return apiUpload<{ url: string }>('/api/uploads/image', formData);
   },
 };
+
+export const deleteAccount = () => apiFetch<void>('/api/account', {method:'DELETE'});
+
+async function appendImage(form:FormData, uri:string) {
+  if (Platform.OS === 'web') {
+    const blob = await (await fetch(uri)).blob();
+    form.append('image', blob, 'photo.' + blob.type.split('/')[1]);
+  } else {
+    const name = uri.split('/').pop() || 'photo.jpg';
+    const extension = name.split('.').pop()?.toLowerCase();
+    const type = extension && ['png','webp','gif'].includes(extension) ? 'image/'+extension : 'image/jpeg';
+    form.append('image', {uri, name, type} as any);
+  }
+}

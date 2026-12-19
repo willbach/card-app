@@ -1,3 +1,4 @@
+import account,{eraseAccounts} from './routes/account';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
@@ -29,14 +30,9 @@ app.use('*', secureHeaders());
 
 // CORS configuration
 app.use('*', cors({
-  origin: (origin) => {
-    // Allow localhost for development
-    if (origin?.includes('localhost')) return origin;
-    // Allow Expo development
-    if (origin?.includes('exp://')) return origin;
-    // Allow production domain
-    if (origin?.includes('card-keeper.justinetien.com')) return origin;
-    if (origin?.includes('justinetien.com')) return origin;
+  origin: (origin,c) => {
+    if(origin==='https://card-keeper.justinetien.com')return origin;
+    if(c.env.ENVIRONMENT==='development' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))return origin;
     return null;
   },
   allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -79,6 +75,13 @@ app.get('/api/health', (c) => {
   });
 });
 
+app.use('/api/*',async(c,next)=>{
+  const id=c.get('userId');
+  if(id && await c.env.DB.prepare('SELECT 1 FROM account_deletion WHERE user_id=?').bind(id).first())
+    return c.json({error:'Account deletion in progress'},401);
+  return next();
+});
+app.route('/api/account',account);
 // API Routes
 app.route('/api/reminders', reminders);
 app.route('/api/drafts', drafts);
@@ -126,6 +129,6 @@ app.onError((err, c) => {
 export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledController, env: Env) {
-    await Promise.all([runReminders(env),cleanDrafts(env)]);
+    await Promise.all([runReminders(env),cleanDrafts(env),eraseAccounts(env)]);
   },
 };

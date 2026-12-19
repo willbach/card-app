@@ -11,9 +11,10 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 // ---------------------------------------------------------------------------
 // GET /uploads/images/:userId/:filename - Serve images from R2
 // ---------------------------------------------------------------------------
-// This route is public (no auth) so images can be displayed anywhere.
+// Only the owner can load a card photo.
 
 app.get('/images/:userId/:filename', async (c) => {
+  if (!c.get('userId') || c.get('userId')!==c.req.param('userId'))return c.notFound();
   const key = `images/${c.req.param('userId')}/${c.req.param('filename')}`;
   const object = await c.env.IMAGES.get(key);
 
@@ -21,7 +22,7 @@ app.get('/images/:userId/:filename', async (c) => {
 
   const headers = new Headers();
   headers.set('Content-Type', object.httpMetadata?.contentType || 'image/jpeg');
-  headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+  headers.set('Cache-Control', 'private, no-store');
   headers.set('ETag', object.httpEtag);
 
   return new Response(object.body, { headers });
@@ -88,7 +89,7 @@ app.post('/image', requireAuth, async (c) => {
     await c.env.IMAGES.put(key, arrayBuffer, {
       httpMetadata: {
         contentType: file.type,
-        cacheControl: 'public, max-age=31536000',
+        cacheControl: 'private, no-store',
       },
       customMetadata: {
         userId,

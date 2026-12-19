@@ -8,7 +8,7 @@ import React, { useState } from 'react';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch,
+  KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch,
   Text, TextInput, View, useWindowDimensions, type ImageSourcePropType,
 } from 'react-native';
 import { Card, images, colors, fonts } from './shared';
@@ -531,7 +531,9 @@ function Settings({ route }: Props) {
       <Text style={[s.fill,s.text]}>{label}</Text><Glyph icon="chevron-forward" />
     </Pressable>)}
     </>}
-    <Text style={[s.small,s.box]}>{book.cloud?'Cloud storage keeps scans, albums, child section names and thank-you drafts and statuses. Saved cards and albums load automatically. Later changes to card details and profile photos last for this session only.':'Preview · Drafts and photos stay in memory only and clear on reload.'}</Text>
+    <Action label="Privacy Policy" secondary press={()=>void Linking.openURL('https://card-keeper.justinetien.com/privacy')}/>
+    <Action label="Support" secondary press={()=>void Linking.openURL('https://card-keeper.justinetien.com/support')}/>
+    <Text style={[s.small,s.box]}>{book.cloud?'Your account saves scans, albums, portraits, card details and thank-you notes. Check the save status before leaving.':'Changes to the sample collection last only for this session.'}</Text>
   </>;
 }
 

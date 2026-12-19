@@ -281,7 +281,9 @@ app.delete('/:id', requireAuth, async (c) => {
         // Proxy URL: /api/uploads/images/userId/filename
         key = url.replace('/api/uploads/', '');
       }
-      await c.env.IMAGES.delete(key);
+      const other = await c.env.DB.prepare('SELECT 1 FROM card_images WHERE image_url=? AND card_id!=? LIMIT 1')
+        .bind(image.imageUrl,id).first();
+      if (!other && key.startsWith('images/'+userId+'/')) await c.env.IMAGES.delete(key);
     } catch (error) {
       console.error('Failed to delete image from R2:', error);
     }

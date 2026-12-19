@@ -83,7 +83,7 @@ app.post('/:cardId/images', requireAuth, async (c) => {
       await c.env.IMAGES.put(key, arrayBuffer, {
         httpMetadata: {
           contentType: file.type,
-          cacheControl: 'public, max-age=31536000',
+          cacheControl: 'private, no-store',
         },
         customMetadata: {
           userId,
@@ -158,7 +158,9 @@ app.delete('/:cardId/images/:imageId', requireAuth, async (c) => {
     } else if (url.startsWith('/api/uploads/')) {
       key = url.replace('/api/uploads/', '');
     }
-    await c.env.IMAGES.delete(key);
+    const other = await c.env.DB.prepare('SELECT 1 FROM card_images WHERE image_url=? AND id!=? LIMIT 1')
+        .bind(image.imageUrl,imageId).first();
+      if (!other && key.startsWith('images/'+userId+'/')) await c.env.IMAGES.delete(key);
   } catch (error) {
     console.error('Failed to delete image from R2:', error);
   }

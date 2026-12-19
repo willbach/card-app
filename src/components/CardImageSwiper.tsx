@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView, Dimensions, Platform } from 'react-native';
-import { Image } from 'expo-image';
+import { PrivateImage } from './PrivateImage';
 import { Ionicons } from '@expo/vector-icons';
 import { CardImage, CardImageType } from '../types/card';
 import { colors, spacing, borderRadius, fonts } from '../constants/theme';
@@ -59,9 +59,9 @@ export function CardImageSwiper({ images }: CardImageSwiperProps) {
         scrollEventThrottle={16}
       >
         {sortedImages.map((image) => (
-          <Image
+          <PrivateImage
             key={image.id}
-            source={{ uri: image.imageUrl }}
+            path={image.imageUrl}
             style={styles.image}
             contentFit="contain"
             transition={200}

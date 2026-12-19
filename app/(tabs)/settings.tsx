@@ -1,6 +1,7 @@
+import {deleteAccount} from '../../src/lib/api';
 import React from 'react';
 import { router } from 'expo-router';
-import { View, Text, StyleSheet, Pressable, Alert, Platform } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Alert, Platform, Linking, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuthContext } from '../../src/context/AuthContext';
@@ -17,6 +18,21 @@ export default function SettingsScreen() {
     signOut = auth.signOut;
   } catch {
     // AuthProvider not available
+  }
+
+  const [deleting,setDeleting]=React.useState(false);
+  const [error,setError]=React.useState('');
+  function confirmDeletion(){
+    const message='Permanently delete your account, cards, scans, photos and reminders? This cannot be undone.';
+    async function remove(){
+      setDeleting(true);
+      try { await deleteAccount(); await signOut(); router.replace('/'); }
+      catch { setError('Could not confirm deletion. Please retry or contact support.'); }
+      finally { setDeleting(false); }
+    }
+    if(Platform.OS==='web'){
+      if(window.confirm(message))void remove();
+    }else Alert.alert('Delete account',message,[{text:'Cancel',style:'cancel'},{text:'Delete account',style:'destructive',onPress:remove}]);
   }
 
   const handleSignOut = () => {
@@ -36,7 +52,7 @@ export default function SettingsScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <PageContainer>
+      <PageContainer><ScrollView>
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Settings</Text>
         </View>
@@ -66,6 +82,16 @@ export default function SettingsScreen() {
             <Ionicons name="flower-outline" size={22} color={colors.primary} />
             <Text style={styles.settingText}>Fold &amp; Keep · Scans and drafts</Text>
           </Pressable>
+          {(['privacy','support'] as const).map(page=>
+            <Pressable key={page} style={styles.settingItem} onPress={()=>Linking.openURL('https://card-keeper.justinetien.com/'+page)}>
+              <Ionicons name="information-circle-outline" size={22} color={colors.primary}/>
+              <Text style={styles.settingText}>{page==='privacy'?'Privacy Policy':'Support'}</Text>
+            </Pressable>)}
+          <Pressable style={styles.settingItem} disabled={deleting} onPress={confirmDeletion}>
+            <Ionicons name="trash-outline" size={22} color={colors.error}/>
+            <Text style={[styles.settingText,{color:colors.error}]}>{deleting?'Deleting…':'Delete account'}</Text>
+          </Pressable>
+          {!!error && <Text style={{color:colors.error}}>{error}</Text>}
           <Pressable style={styles.settingItem} onPress={handleSignOut}>
             <Ionicons name="log-out-outline" size={22} color={colors.error} />
             <Text style={[styles.settingText, { color: colors.error }]}>Sign Out</Text>
@@ -76,7 +102,7 @@ export default function SettingsScreen() {
         <View style={styles.appInfo}>
           <Text style={styles.appInfoText}>Fold &amp; Keep v1.0.0</Text>
         </View>
-      </PageContainer>
+      </ScrollView></PageContainer>
     </SafeAreaView>
   );
 }

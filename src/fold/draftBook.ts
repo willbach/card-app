@@ -15,7 +15,7 @@ export type ScanState={
   reviewBatch:boolean;reviewLater:boolean;
 };
 export const catalogId='foldkeep-albums-v1';
-export type Snapshot={schema:1;catalog?:[string,string][];thankYous?:[string,ThankRecord][];state?:ScanState;completed:Card[];albums:AlbumBackup};
+export type Snapshot={schema:1;portraits?:[string,{uri:string}|null][];catalog?:[string,string][];thankYous?:[string,ThankRecord][];state?:ScanState;completed:Card[];albums:AlbumBackup};
 type Summary={kind:'single'|'batch'|'completed'|'catalog';title:string;subtitle:string;cards:number;finished?:number};
 type Listing={id:string;summary:Summary;version:number;updatedAt:number};
 type Manifest=Listing&{payload:{mutation:string;snapshot:unknown};imageIds:string[]};

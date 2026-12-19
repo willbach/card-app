@@ -1,3 +1,4 @@
+import {useFocusEffect} from 'expo-router';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { cardsApi, tagsApi, albumsApi, eventsApi } from '../lib/api';
 import { Card, Tag, Album, CardEvent } from '../types/card';
@@ -37,13 +38,13 @@ function useQuery<T>(fetcher: () => Promise<T>, deps: any[] = []): QueryState<T>
     }
   }, deps);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     mountedRef.current = true;
     fetch();
     return () => {
       mountedRef.current = false;
     };
-  }, [fetch]);
+  }, [fetch]));
 
   return { data, isLoading, error, refetch: fetch };
 }
