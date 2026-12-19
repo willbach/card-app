@@ -39,7 +39,8 @@ const origin=process.argv[2]||'http://127.0.0.1:8734/'
   if(await p.locator('#fkOnboarding').getAttribute('data-step')==='example')await ob('next')
   assert.equal(await p.evaluate(()=>cards.length),0)
   if(variant==='B'){await step('trial');await ob('trial')}
-  await go('privacy');await go('account');await step('ready')
+  else await go('privacy')
+  await go('account');await step('ready')
   await ob('scan')
   if(variant==='C'){
    assert.equal(await p.locator('[data-do=batch]').getAttribute('aria-checked'),'true')

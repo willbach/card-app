@@ -196,7 +196,7 @@ function mount(options,initial='welcome'){
    : ['welcome','intro0','intro1','intro2','founder','route',
       ...(state.guide==='guided'?['name','why','whose',third(),...(third()==='albums'?[]:['albums'])]:[])]
   const showExample = variant!=='B' || !options.openAccount
-  return [...setup,...(showExample?['example']:[]),...(showReviews?['reviews']:[]),...(variant==='B'?['trial']:[]),'privacy','account','ready']
+  return [...setup,...(showExample?['example']:[]),...(showReviews?['reviews']:[]),...(variant==='B'?['trial']:['privacy']),'account','ready']
  }
  function close(){
   if(!root.isConnected)return

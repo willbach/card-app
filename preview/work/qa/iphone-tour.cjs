@@ -18,9 +18,10 @@ const assert=require('node:assert/strict');
       const frame=page.frameLocator('iframe'), root=frame.locator('#fkOnboarding');
       const swipeBack=()=>root.evaluate(()=>window.foldKeepBack());
       const click=key=>frame.locator('[data-ob="'+key+'"]').last().click();
+      const order=['welcome','intro0','founder','name','why','whose','albums',
+        ...(hasReviews?['reviews']:[]),...(v==='A'?['example','privacy']:['trial']),'account'];
       const step=async expected=>{
         assert.equal(await root.getAttribute('data-step'),expected);
-        const order=['welcome','intro0','founder','name','why','whose','albums',...(hasReviews?['reviews']:[]),v==='A'?'example':'trial','privacy','account'];
         const dots=root.locator('.obDots');
         assert.equal(await dots.locator('span').count(),order.length);
         assert.equal(await dots.getAttribute('aria-valuenow'),String(order.indexOf(expected)+1));
@@ -169,13 +170,17 @@ const assert=require('node:assert/strict');
         await step('trial');
         await click('trial');
       }
-      await step('privacy');
-      await click('next');
-      const expected='foldkeep:account:'+(hasReviews?11:10)+':#9e5259'+(choice==='sending'?':["Robin","Sam"]':'');
+      if(v==='A'){
+        await step('privacy');
+        await click('next');
+      }
+      const expected='foldkeep:account:'+order.length+':#9e5259'+(choice==='sending'?':["Robin","Sam"]':'');
       await page.waitForFunction(message=>window.last===message,expected);
       // Native Back hides the account form and reveals this same document.
-      await step('privacy');
-      await swipeBack();
+      if(v==='A'){
+        await step('privacy');
+        await swipeBack();
+      }
       await step(v==='A'?'example':'trial');
       await swipeBack();
       if(hasReviews){await step('reviews');await swipeBack();}
