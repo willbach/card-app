@@ -21,6 +21,7 @@ const assert=require('node:assert/strict');
           await page.screenshot({path:process.env.TOUR_SHOTS+'/'+v+'-'+expected+'.png'});
       };
       await step('welcome');
+      await page.waitForFunction(()=>window.last==='foldkeep:shown');
       assert(await frame.locator('.welcomeArt').evaluate(el=>el.offsetHeight>100));
       await click('next');
       await step('founder');

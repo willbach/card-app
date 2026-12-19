@@ -34,6 +34,17 @@ app.use('*',async(c,next)=>{
   await next();
 });
 
+app.get('/admin/onboarding',authMiddleware,requireAuth,async c=>{
+  const account=identity.safeParse({userId:c.get('userId'),sessionId:c.get('sessionId')});
+  if(!account.success || !await authorized(c.env,account.data))return c.body(null,403);
+  const {results}=await c.env.DB.prepare(`WITH groups(variant) AS (VALUES ('A'),('B'))
+    SELECT variant, count(exposure_id) AS starts, count(signup_at) AS signups,
+      count(user_id)-count(signup_at) AS returning_users,
+      round(100.0*count(signup_at)/nullif(count(exposure_id),0),2) AS signup_percent
+    FROM groups LEFT JOIN onboarding_v1 USING(variant) GROUP BY variant ORDER BY variant`).all();
+  return c.json({results});
+});
+
 app.get('/admin',authMiddleware,requireAuth,async c=>{
   const account=identity.safeParse({userId:c.get('userId'),sessionId:c.get('sessionId')});
   if(!account.success)return c.json({admin:false});

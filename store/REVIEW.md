@@ -18,6 +18,7 @@ To delete an account, tap the gear on Home and select **Delete account**. Confir
 ## Before submission
 
 - Provide App Review with access to the signed-in features. A sample collection alone does not demonstrate cloud sync or push delivery.
+- Include onboarding analytics in the privacy responses. The service links a random installation ID, walkthrough version, start time and signup outcome to an account ID after sign-in.
 - Check privacy responses for account email, names, user ID, device push token, user photos, notes, plan details and provider logs. Review the current Clerk, Cloudflare and Expo settings before making a declaration.
 - Check the final age rating and export compliance against the shipping binary. The account holder confirmed content rights, availability, pricing and contact details.
 - Confirm working Apple and Google sign-in, email verification, two-account isolation, camera capture, restoring a saved scan and receiving a notification on a physical iPhone.

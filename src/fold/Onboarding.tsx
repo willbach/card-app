@@ -6,8 +6,8 @@ import TourFrame from './TourFrame';
 import {colors,fonts,fontFiles,images} from './shared';
 import {useFonts} from 'expo-font';
 
-const seenKey='foldkeep.onboarding.v1';
-const compareTours=process.env.EXPO_PUBLIC_COMPARE_TOURS==='1';
+import {seenKey} from '../lib/onboardingExperiment';
+import {compareTours,tracking} from '../lib/tourTracking';
 type Stage='loading'|'choose'|'A'|'B'|'account'|'returning';
 
 export default function Onboarding({account}:{account:(create:boolean,replay?:()=>void)=>React.ReactNode}){
@@ -15,12 +15,15 @@ export default function Onboarding({account}:{account:(create:boolean,replay?:()
   useEffect(()=>{
     if(compareTours)return;
     let active=true;
-    AsyncStorage.getItem(seenKey).then(value=>{if(active)setStage(value?'returning':'A');})
+    tracking.start().then(value=>{if(active)setStage(value);})
       .catch(()=>{if(active)setStage('A');});
     return ()=>{active=false;};
   },[]);
   function finish(create:boolean){
-    if(!compareTours)void AsyncStorage.setItem(seenKey,'1').catch(()=>{});
+    if(!compareTours){
+      void AsyncStorage.setItem(seenKey,'1').catch(()=>{});
+      void tracking.sync(true);
+    }
     setStage(create?'account':'returning');
   }
   if(stage==='account'||stage==='returning'){
@@ -29,7 +32,7 @@ export default function Onboarding({account}:{account:(create:boolean,replay?:()
   return <SafeAreaView style={s.page}>
     {stage==='loading'?<ActivityIndicator color="#B25056" style={{flex:1}}/>:
       stage==='choose'?<Chooser choose={setStage}/>:
-      <TourFrame html={require('./tour.generated.json').html.replace('__VARIANT__',stage)} done={finish}/>}
+      <TourFrame shown={()=>void tracking.sync(true)} html={require('./tour.generated.json').html.replace('__VARIANT__',stage)} done={finish}/>}
   </SafeAreaView>;
 }
 

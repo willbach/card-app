@@ -1,4 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
+import {AppState} from 'react-native';
+import {tracking} from '../lib/tourTracking';
 import { useAuth, useUser } from '@clerk/clerk-expo';
 import { setAuthToken, setAuthTokenGetter, setOnUnauthorized } from '../lib/api';
 
@@ -87,6 +89,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     return ()=>{active=false;};
   }, [isLoaded, isSignedIn, userId, getToken]);
+
+  useEffect(()=>{
+    if(!isLoaded)return;
+    const flush=()=>void tracking.sync(false,isSignedIn && userId?{id:userId,token:()=>getToken()}:undefined);
+    flush();
+    const subscription=AppState.addEventListener('change',state=>{if(state==='active')flush();});
+    return ()=>subscription.remove();
+  },[isLoaded,isSignedIn,userId,getToken]);
 
   const handleSignOut = async () => {
     if(userId){

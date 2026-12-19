@@ -67,4 +67,7 @@ function openAccount(action='account'){
 window.Onboarding.start({
   variant:'__VARIANT__', preview:example, skip:()=>openAccount('login'), openAccount
 });
+requestAnimationFrame(()=>{
+  if(document.querySelector('#fkOnboarding[data-step=welcome]'))openAccount('shown');
+});
 </script></body></html>

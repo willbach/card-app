@@ -10,6 +10,7 @@ import { createDb } from './lib/db';
 import { authMiddleware } from './middleware/auth';
 
 // Routes
+import onboarding from './routes/onboarding';
 import admin from './routes/admin';
 import cardsRoutes from './routes/cards';
 import cardImagesRoutes from './routes/cardImages';
@@ -81,6 +82,7 @@ app.use('/api/*',async(c,next)=>{
     return c.json({error:'Account deletion in progress'},401);
   return next();
 });
+app.route('/api/onboarding/v1',onboarding);
 app.route('/api/account',account);
 // API Routes
 app.route('/api/reminders', reminders);

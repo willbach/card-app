@@ -14,8 +14,12 @@ const compiled=await build({stdin:{contents:`
   plugins:[{name:'test-platform',setup(b){
     b.onResolve({filter:/^(@clerk\/backend|react-native)$/},args=>({path:args.path,namespace:'test'}));
     b.onLoad({filter:/.*/,namespace:'test'},args=>({contents:args.path==='react-native'?
-      "export const Platform={OS:'web'}":`export const verifyToken=async token=>({sub:token});
-      export function createClerkClient(){ throw Error('Unexpected Clerk admin call in library tests'); }`}));
+      "export const Platform={OS:'web'}":`export const verifyToken=async token=>({sub:token,sid:'sess_test'});
+      export function createClerkClient(){return {
+        users:{getUser:async id=>({id,createdAt:id==='other'?1:Date.now(),primaryEmailAddressId:'a',
+          emailAddresses:[{id:'a',emailAddress:'admin@example.test',verification:{status:'verified'}}]})},
+        sessions:{getSession:async id=>({id,userId:'user_admin',status:'active',expireAt:Date.now()+10000,abandonAt:Date.now()+10000})}
+      }}`}));
   }}]});
 const api=await import('data:text/javascript;base64,'+Buffer.from(compiled.outputFiles[0].contents).toString('base64'));
 const mf=new Miniflare({modules:true,script:'export default {fetch(){return new Response(null)}}',
@@ -38,6 +42,22 @@ try{
     assert.equal(new URL(url).origin,'https://local.test');
     return api.worker.fetch(new Request(url,options),env);
   };
+  const track=(action,id,token)=>fetch('https://local.test/api/onboarding/v1/'+action,{
+    method:'POST',body:JSON.stringify({id}),headers:token?{Authorization:'Bearer '+token}:{}
+  }).then(r=>r.status);
+  const report=token=>fetch('https://local.test/api/me/admin/onboarding',{headers:{Authorization:'Bearer '+token}});
+  env.CLERK_SECRET_KEY='test';env.ADMIN_EMAILS='admin@example.test';
+  const a='70000000-0000-4000-8000-000000000000',b='8'+a.slice(1),abandoned='1'+a.slice(1);
+  assert.equal(await track('shown','bad'),400);
+  for(const id of [a,b,a,abandoned])assert.equal(await track('shown',id),204);
+  assert.equal(await track('complete',a),401);
+  for(const [id,token] of [[a,'owner'],[a,'owner'],[abandoned,'owner'],[b,'other']])
+    assert.equal(await track('complete',id,token),204);
+  assert.equal((await report('user_other')).status,403);
+  assert.deepEqual((await (await report('user_admin')).json()).results,[
+    {variant:'A',starts:2,signups:1,returning_users:0,signup_percent:50},
+    {variant:'B',starts:1,signups:0,returning_users:1,signup_percent:0}
+  ]);
   const {cardsApi:cards,albumsApi:albums,eventsApi:events,tagsApi:tags,cardImagesApi:images}=api;
   await assert.rejects(cards.list(),/Unauthorized/);
   api.setAuthToken('owner');
@@ -77,6 +97,7 @@ try{
   await assert.rejects(cards.list(),/deletion/);
   await api.eraseAccounts(env,Date.now()+360000);
   assert.equal(deleted,true);
+  assert.equal((await (await report('user_admin')).json()).results[0].signups,0);
   assert.equal((await env.IMAGES.list()).objects.length,0);
   assert.equal((await cards.list()).length,0);
   api.setAuthToken('other');
