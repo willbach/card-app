@@ -180,7 +180,7 @@ function mount(options,initial='welcome'){
  ]
  const steps=()=>{
   const setup=options.openAccount
-   ? ['welcome','founder','name','why','whose','albums']
+   ? ['welcome','intro0','founder','name','why','whose','albums']
    : ['welcome','intro0','intro1','intro2','founder','route',
       ...(state.guide==='guided'?['name','why','whose',third(),...(third()==='albums'?[]:['albums'])]:[])]
   const showExample = variant!=='B' || !options.openAccount
@@ -201,7 +201,7 @@ function mount(options,initial='welcome'){
   const order=steps()
   const target=order[order.indexOf(current)+1]||'ready'
   // The Expo app owns real credentials. Never open the simulated account page there.
-  if(target==='account' && options.openAccount)return finish(options.openAccount)
+  if(target==='account' && options.openAccount)return finish(()=>options.openAccount('account:'+(order.indexOf(target)+1)+':'+palette[state.accent][1]))
   go(target)
  }
  function back(){
@@ -337,6 +337,11 @@ function mount(options,initial='welcome'){
     break
   }
   if(options.openAccount){
+   const order=steps()
+   const count=order.indexOf('account')+1
+   const index=order.indexOf(current)
+   middle='<div class="obDots" role="progressbar" aria-label="Onboarding" aria-valuemin="1" aria-valuemax="'+count+'" aria-valuenow="'+(index+1)+'" aria-valuetext="Step '+(index+1)+' of '+count+'">'+
+    order.slice(0,count).map((_,i)=>'<span'+(i===index?' aria-current="step"':'')+'></span>').join('')+'</div>'
    topRight='<span></span>'
    if(current==='welcome'){
     topRight=small('skip','Sign in')

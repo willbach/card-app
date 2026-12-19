@@ -1,7 +1,10 @@
 import React from 'react';
 import {WebView} from 'react-native-webview';
 
-export default function TourFrame({html,done,shown}:{html:string;shown:()=>void;done:(create:boolean)=>void}) {
+import {receiveTourMessage,type TourProps} from './tourMessage';
+
+export default function TourFrame(props:TourProps) {
+  const {html}=props;
   return <WebView
     source={{html}}
     style={{flex:1, backgroundColor:'#fcf6ef'}}
@@ -10,6 +13,6 @@ export default function TourFrame({html,done,shown}:{html:string;shown:()=>void;
     allowFileAccess={false}
     javaScriptCanOpenWindowsAutomatically={false}
     incognito
-    onMessage={({nativeEvent})=>{if(nativeEvent.data==='shown')shown();else if(nativeEvent.data==='account'||nativeEvent.data==='login')done(nativeEvent.data==='account');}}
+    onMessage={({nativeEvent})=>receiveTourMessage(nativeEvent.data,props)}
   />;
 }

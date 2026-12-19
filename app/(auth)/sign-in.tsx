@@ -1,3 +1,4 @@
+import type {FinalStep} from '../../src/fold/tourMessage';
 import Onboarding from '../../src/fold/Onboarding';
 import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, ActivityIndicator, Platform, Image } from 'react-native';
@@ -74,10 +75,11 @@ function AuthButton({ title, onPress, icon, disabled, variant = 'secondary' }: A
 }
 
 export default function SignInScreen() {
-  return <Onboarding account={(create,replay)=><AccountScreen create={create} replay={replay}/>}/>;
+  return <Onboarding account={(final,replay)=><AccountScreen final={final} replay={replay}/>}/>;
 }
 
-function AccountScreen({create,replay}:{create:boolean;replay?:()=>void}) {
+function AccountScreen({final,replay}:{final?:FinalStep;replay?:()=>void}) {
+  const create=!!final;
   const router = useRouter();
   const clerk = useClerk();
   const {startAppleAuthenticationFlow}=useSignInWithApple();
@@ -174,6 +176,13 @@ function AccountScreen({create,replay}:{create:boolean;replay?:()=>void}) {
 
   return (
     <SafeAreaView style={styles.container}>
+      {final&&<View accessible accessibilityRole="progressbar" accessibilityLabel="Onboarding"
+        accessibilityValue={{min:1,max:final.count,now:final.count,text:`Step ${final.count} of ${final.count}`}}
+        style={{flexDirection:'row',alignItems:'center',justifyContent:'center',height:44,marginTop:9,gap:7}}>
+        {Array.from({length:final.count},(_,i)=>
+          <View key={i} style={{width:i===final.count-1?22:7,height:7,borderRadius:10,
+            backgroundColor:i===final.count-1?final.color:'#d7c4b8'}}/>)}
+      </View>}
       <PageContainer>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content,{flex:undefined,flexGrow:1,paddingVertical:24}]}>
           <View style={styles.innerContent}>

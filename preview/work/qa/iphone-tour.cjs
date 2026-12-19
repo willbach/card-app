@@ -17,12 +17,21 @@ const assert=require('node:assert/strict');
       const click=key=>frame.locator('[data-ob="'+key+'"]').last().click();
       const step=async expected=>{
         assert.equal(await root.getAttribute('data-step'),expected);
+        const order=['welcome','intro0','founder','name','why','whose','albums',v==='A'?'example':'trial','privacy','account'];
+        const dots=root.locator('.obDots');
+        assert.equal(await dots.locator('span').count(),order.length);
+        assert.equal(await dots.getAttribute('aria-valuenow'),String(order.indexOf(expected)+1));
+        assert.equal(await dots.locator('[aria-current=step]').count(),1);
+        assert.equal(await dots.locator('span').nth(order.indexOf(expected)).getAttribute('aria-current'),'step');
         if(process.env.TOUR_SHOTS&&choice==='sending')
           await page.screenshot({path:process.env.TOUR_SHOTS+'/'+v+'-'+expected+'.png'});
       };
       await step('welcome');
       await page.waitForFunction(()=>window.last==='foldkeep:shown');
       assert(await frame.locator('.welcomeArt').evaluate(el=>el.offsetHeight>100));
+      await click('next');
+      await step('intro0');
+      assert.match(await root.innerText(),/Less clutter.\s+All the memories/i);
       await click('next');
       await step('founder');
       await click('next');
@@ -88,7 +97,7 @@ const assert=require('node:assert/strict');
       }
       await step('privacy');
       await click('next');
-      await page.waitForFunction(()=>window.last==='foldkeep:account');
+      await page.waitForFunction(()=>window.last==='foldkeep:account:10:#9e5259');
       assert.deepEqual(errors,[]);
       console.log(v,choice,'passed');
     }

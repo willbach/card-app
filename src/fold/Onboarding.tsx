@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {ActivityIndicator,Image,Pressable,StyleSheet,Text,View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type {FinalStep} from './tourMessage';
 import TourFrame from './TourFrame';
 import {colors,fonts,fontFiles,images} from './shared';
 import {useFonts} from 'expo-font';
@@ -10,7 +11,8 @@ import {seenKey} from '../lib/onboardingExperiment';
 import {compareTours,tracking} from '../lib/tourTracking';
 type Stage='loading'|'choose'|'A'|'B'|'account'|'returning';
 
-export default function Onboarding({account}:{account:(create:boolean,replay?:()=>void)=>React.ReactNode}){
+export default function Onboarding({account}:{account:(final:FinalStep|undefined,replay?:()=>void)=>React.ReactNode}){
+  const [final,setFinal]=useState<FinalStep>();
   const [stage,setStage]=useState<Stage>(compareTours?'choose':'loading');
   useEffect(()=>{
     if(compareTours)return;
@@ -19,15 +21,16 @@ export default function Onboarding({account}:{account:(create:boolean,replay?:()
       .catch(()=>{if(active)setStage('A');});
     return ()=>{active=false;};
   },[]);
-  function finish(create:boolean){
+  function finish(step?:FinalStep){
+    setFinal(step);
     if(!compareTours){
       void AsyncStorage.setItem(seenKey,'1').catch(()=>{});
       void tracking.sync(true);
     }
-    setStage(create?'account':'returning');
+    setStage(step?'account':'returning');
   }
   if(stage==='account'||stage==='returning'){
-    return <>{account(stage==='account',compareTours?()=>setStage('choose'):undefined)}</>;
+    return <>{account(final,compareTours?()=>setStage('choose'):undefined)}</>;
   }
   return <SafeAreaView style={s.page}>
     {stage==='loading'?<ActivityIndicator color="#B25056" style={{flex:1}}/>:

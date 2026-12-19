@@ -54,3 +54,12 @@ test('offline events retry in order and cannot switch accounts',async()=>{
   await reopened.sync(false,user);
   assert.deepEqual(events.map(e=>e[0]),['shown','complete']);
 });
+
+test('only account creation receives the final progress indicator',async()=>{
+  const {receiveTourMessage}=await import('../src/fold/tourMessage.ts');
+  const results=[];
+  const props={html:'',shown:()=>results.push('start'),done:step=>results.push(step)};
+  for(const message of ['shown','account:999:#576849','account:10:#576849','login'])
+    receiveTourMessage(message,props);
+  assert.deepEqual(results,['start',{count:10,color:'#576849'},undefined]);
+});
