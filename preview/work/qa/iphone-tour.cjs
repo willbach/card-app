@@ -47,6 +47,27 @@ const assert=require('node:assert/strict');
       assert.match(await root.innerText(),/question 2 of 2/i);
       await click('recipients/family');
       await click('next');
+      await step('albums');
+      assert.match(await root.innerText(),/Which albums would you like/i);
+      assert.doesNotMatch(await root.innerText(),/optional|question 3/i);
+      assert.equal(await frame.locator('.obBook').count(),4);
+      assert.equal(await next.innerText(),'Continue');
+      assert(await next.isEnabled());
+      if(choice!=='none'){
+        await click('albums/Birthdays');
+        await click('albums/Family');
+        await click('back');
+        await step('whose');
+        await click('next');
+        assert.equal(await frame.locator('.obBook[aria-pressed=true]').count(),2);
+        if(choice==='clutter'){
+          await click('albums/Birthdays');
+          await click('albums/Family');
+        }
+      }
+      assert.equal(await frame.locator('.obBook[aria-pressed=true]').count(),choice==='sending'?2:0);
+      assert.equal(await next.innerText(),'Continue');
+      await click('next');
       await step('example');
       if(choice==='none')await click('next');
       else {

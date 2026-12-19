@@ -180,7 +180,7 @@ function mount(options,initial='welcome'){
  ]
  const steps=()=>{
   const setup=options.openAccount
-   ? ['welcome','founder','name','why','whose']
+   ? ['welcome','founder','name','why','whose','albums']
    : ['welcome','intro0','intro1','intro2','founder','route',
       ...(state.guide==='guided'?['name','why','whose',third(),...(third()==='albums'?[]:['albums'])]:[])]
   return [...setup,'example',...(variant==='B'?['trial']:[]),'privacy','account','ready']
@@ -283,11 +283,12 @@ function mount(options,initial='welcome'){
     const covers=window.starterCovers?.()||[]
     const sorted=sending()?['Birthdays','Christmas']:recipients.some(x=>x==='children'||x==='family')?['Family','Birthdays']:['Special moments']
     const rank=o=>sorted.includes(o.name)?sorted.indexOf(o.name):100
-    body=(third()==='albums'?question(3):'<div class="obKicker">Optional</div>')+head('Which albums would you like?','Select covers to create when you finish. You can always add more.')+
+    const heading=options.openAccount?'':third()==='albums'?question(3):'<div class="obKicker">Optional</div>'
+    body=heading+head('Which albums would you like?',options.openAccount?'Tap a cover to select it. You can add more albums later.':'Select covers to create when you finish. You can always add more.')+
      '<div class="obBooks fk">'+covers.slice().sort((a,b)=>rank(a)-rank(b)).map(({name,html})=>btn('albums/'+name,html+'<b>'+glyph('check')+'</b>','obBook','aria-label="'+esc(name)+'" aria-pressed="'+albums.includes(name)+'"')).join('')+'</div>'+
      (childrenEnabled&&children.some(n=>n.trim())&&albums.length?pick('scope','Share these albums across my children’s sections',state.scope,'Leave off to keep them in My albums.'):'')+
-     note(cloud?'Created albums are saved with your cloud collection.':'Albums in this preview last for this session.')
-    footer=btn('next',albums.length?'Create '+albums.length+(albums.length===1?' album':' albums')+' at finish':'Continue without albums')
+     (options.openAccount?'':note(cloud?'Created albums are saved with your cloud collection.':'Albums in this preview last for this session.'))
+    footer=btn('next',options.openAccount?'Continue':albums.length?'Create '+albums.length+(albums.length===1?' album':' albums')+' at finish':'Continue without albums')
     break
    }
    case 'example':
