@@ -1,6 +1,6 @@
 import {signInMessage} from '../../src/lib/userErrors';
 import {useAndroidBack} from '../../src/fold/useAndroidBack';
-import type {FinalStep} from '../../src/fold/tourMessage';
+import {activateWithProfiles,profileReturnUrl,type FinalStep} from '../../src/fold/tourMessage';
 import Onboarding from '../../src/fold/Onboarding';
 import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, ActivityIndicator, Platform, Image } from 'react-native';
@@ -124,7 +124,7 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
     try {
       const { createdSessionId, setActive } = await startAppleAuthenticationFlow();
       if (createdSessionId && setActive) {
-        await setActive({ session: createdSessionId });
+        await activateWithProfiles(createdSessionId,final?.profiles,()=>setActive({session:createdSessionId}));
       }
     } catch (err: any) {
       if (err?.code==='ERR_REQUEST_CANCELED')return;
@@ -132,14 +132,19 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
     } finally {
       setIsLoading(false);
     }
-  }, [startAppleAuthenticationFlow]);
+  }, [startAppleAuthenticationFlow,final]);
 
   const handleGoogleSignIn = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
       if (Platform.OS === 'web') {
-        await signIn?.authenticateWithRedirect({strategy:'oauth_google',redirectUrl:getRedirectUrl(),redirectUrlComplete:window.location.origin});
+        let redirectUrlComplete=window.location.origin;
+        if(final?.profiles?.length){
+          try{redirectUrlComplete=profileReturnUrl(window.location.origin,window.sessionStorage,final.profiles);}
+          catch{return setError('To keep the child profiles you added, please sign in with email.');}
+        }
+        await signIn?.authenticateWithRedirect({strategy:'oauth_google',redirectUrl:getRedirectUrl(),redirectUrlComplete});
         return;
       }
       const { createdSessionId, setActive } = await startSSOFlow({
@@ -147,7 +152,7 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
         redirectUrl: getRedirectUrl(),
       });
       if (createdSessionId && setActive) {
-        await setActive({ session: createdSessionId });
+        await activateWithProfiles(createdSessionId,final?.profiles,()=>setActive({session:createdSessionId}));
       }
     } catch (err: any) {
       if (err?.code==='ERR_REQUEST_CANCELED')return;
@@ -155,7 +160,7 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
     } finally {
       setIsLoading(false);
     }
-  }, [startSSOFlow, signIn]);
+  }, [startSSOFlow, signIn,final]);
 
   async function handleEmailSignIn() {
     if (!showEmailInput) { setShowEmailInput(true); return; }
@@ -169,7 +174,8 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
           : await signUp.attemptEmailAddressVerification({code:code.trim()});
         if (result.status !== 'complete' || !result.createdSessionId)
           return setError('More verification is required. Try signing in again.');
-        await clerk.setActive({session:result.createdSessionId});
+        const session=result.createdSessionId;
+        await activateWithProfiles(session,final?.profiles,()=>clerk.setActive({session}));
         return;
       }
       if (mode === 'register') {
@@ -181,7 +187,8 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
         setPassword('');
         if (result.status !== 'complete' || !result.createdSessionId)
           return setError('More verification is required. Choose email code to sign in.');
-        await clerk.setActive({session:result.createdSessionId});
+        const session=result.createdSessionId;
+        await activateWithProfiles(session,final?.profiles,()=>clerk.setActive({session}));
         return;
       } else {
         const attempt = await signIn.create({identifier:email.trim()});

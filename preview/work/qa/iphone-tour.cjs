@@ -78,9 +78,34 @@ const assert=require('node:assert/strict');
       const answers=root.locator('.obPick');
       assert.deepEqual((await answers.allInnerTexts()).map(label=>label.trim()),['My own','My children’s']);
       await click('recipients/me');
-      if(choice!=='none')await click('recipients/children');
-      assert.equal(await root.locator('.obPick[aria-pressed=true]').count(),choice==='none'?1:2);
+      const add=root.locator('[data-ob=child]'),kids=root.locator('[data-child]');
+      assert.equal(await add.count(),0);
+      await click('recipients/children');
       assert.equal(await answers.count(),2);
+      assert.match(await add.innerText(),/Add a child profile/);
+      if(choice!=='none'){
+        await click('child');
+        await kids.first().fill('  Robin  ');
+        await click('child');
+        await kids.last().fill('robin');
+        await click('next');
+        await step('whose');
+        assert.match(await root.innerText(),/different nickname/);
+        await kids.last().fill('All albums');
+        await click('next');
+        assert.match(await root.innerText(),/choose a name other than/i);
+        await kids.last().fill('Sam');
+        await click('child');
+        await click('remove/2');
+        assert.equal(await kids.count(),2);
+        if(choice==='clutter'){
+          await click('recipients/children');
+          assert.equal(await kids.count(),0);
+          assert.equal(await add.count(),0);
+        }else if(process.env.TOUR_SHOTS){
+          await page.screenshot({path:process.env.TOUR_SHOTS+'/'+v+'-profiles.png'});
+        }
+      }
       await click('next');
       await step('albums');
       assert.match(await root.innerText(),/Which albums would you like/i);
@@ -93,6 +118,8 @@ const assert=require('node:assert/strict');
         await click('albums/Family');
         await click('back');
         await step('whose');
+        if(choice==='sending')assert.equal(await kids.last().inputValue(),'Sam');
+        else assert.equal(await kids.count(),0);
         await click('next');
         assert.equal(await frame.locator('.obBook[aria-pressed=true]').count(),2);
         if(choice==='clutter'){
@@ -129,7 +156,8 @@ const assert=require('node:assert/strict');
       }
       await step('privacy');
       await click('next');
-      await page.waitForFunction(()=>window.last==='foldkeep:account:10:#9e5259');
+      const expected='foldkeep:account:10:#9e5259'+(choice==='sending'?':["Robin","Sam"]':'');
+      await page.waitForFunction(message=>window.last===message,expected);
       // Native Back hides the account form and reveals this same document.
       await step('privacy');
       await swipeBack();

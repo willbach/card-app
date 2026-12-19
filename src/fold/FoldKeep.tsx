@@ -158,18 +158,18 @@ function Tabs({ current, route }: { current: string; route: Navigate }) {
   })}</View>;
 }
 
-export default function FoldKeep({ start = "home",scope, sample }: { start?: "home"|"albums"|"settings"|"sending"; scope?:string; sample?:"home"|"albums"|"cards"|"people" }) {
+export default function FoldKeep({ start = "home",scope, session, sample }: { start?: "home"|"albums"|"settings"|"sending"; scope?:string; session?:string; sample?:"home"|"albums"|"cards"|"people" }) {
   usePreferences();
   const [loaded,error] = useFonts({...fontFiles,...Ionicons.font});
   return <SafeAreaView style={s.safe}>
     {!loaded && !error ? <ActivityIndicator color={color()} style={{flex:1}} /> : sample ? <Collection demoTab={sample} exit={()=>router.canGoBack()?router.back():router.replace('/(auth)/sign-in')}/> :
-      <Collection key={scope} scope={scope} start={start}/>}
+      <Collection key={scope} scope={scope} session={session} start={start}/>}
   </SafeAreaView>;
 }
 
 // Keep personal state and providers mounted while exploring a separate demo.
 // A scan from the demo always starts in the personal collection.
-function Collection({start="home",scope="preview",demoTab,exit}:{scope?:string;start?:string;demoTab?:string;exit?:(scan:boolean)=>void}) {
+function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:string;session?:string;start?:string;demoTab?:string;exit?:(scan:boolean)=>void}) {
   const admin=useAdminTools();
   const [preview,setPreview]=useState('');
   const [draftId,setDraftId]=useState<string>();
@@ -247,7 +247,7 @@ function Collection({start="home",scope="preview",demoTab,exit}:{scope?:string;s
   const active = name==='people'||name==='cards'||name==='albums'?name:'home';
   return <DraftProvider scope={demoTab?'preview':scope}><PersonPhotoProvider><PlannerProvider scope={scope} demo={!!demoTab}><CoverProvider renamed={(id,name)=>setCards(old=>old.map(card=>
         !card.sent&&card.recipientChildId===id?{...card,recipient:name}:card))} add={name=>setAlbums(old=>old.includes(name)?old:[...old,name])}>
-      <CloudLibrary setCards={setCards} thankEdits={thankEdits}/>
+      <CloudLibrary session={session} setCards={setCards} thankEdits={thankEdits}/>
       <AlbumNames.Provider value={albums}>
       {admin&&preview?<Collection demoTab={preview} exit={scan=>{setPreview('');if(scan)setScreen({name:'scan'});}}/>:<>
       {exit&&<Pressable style={[s.banner,s.row,{justifyContent:'center',gap:20,minHeight:44}]}

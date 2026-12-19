@@ -1,3 +1,4 @@
+import {takeProfiles} from './tourMessage';
 import {usePortraitCatalog} from './PersonPhotos';
 import {statusFor,type ThankRecord} from './senders';
 import React,{createContext,useContext,useEffect,useState,useSyncExternalStore} from 'react';
@@ -53,7 +54,7 @@ export function SaveStrip({id,exit,busy}:{id:string;exit:()=>void;busy:boolean})
 
 // Keep hydration alive when people navigate away from Home while scans load.
 // Only user edits trigger catalog writes, so reading never overwrites the server.
-export function CloudLibrary({setCards,thankEdits}:{setCards:React.Dispatch<React.SetStateAction<Card[]>>;thankEdits:Map<string,ThankRecord>}){
+export function CloudLibrary({session,setCards,thankEdits}:{session?:string;setCards:React.Dispatch<React.SetStateAction<Card[]>>;thankEdits:Map<string,ThankRecord>}){
   const book=useBook();
   const albums=useAlbums();
   const {photos,update:restorePhotos}=usePortraitCatalog();
@@ -93,6 +94,13 @@ export function CloudLibrary({setCards,thankEdits}:{setCards:React.Dispatch<Reac
       return;
     }
     if(book.listing||book.listError||!book.catalogReady)return;
+    if(session){
+      const profiles=takeProfiles(session,albums.children.map(albums.childName));
+      if(profiles.length){
+        for(const name of profiles)albums.saveChild('',name);
+        return; // The next render includes all new profiles in the catalog.
+      }
+    }
     const libraryChanged=savedRevision.current!==albums.revision;
     if(!libraryChanged&&lastThankEdits.current===thankEdits&&previousPhotos.current===photos)return;
     previousPhotos.current=photos;
@@ -102,7 +110,7 @@ export function CloudLibrary({setCards,thankEdits}:{setCards:React.Dispatch<Reac
     book.put(catalogId,{schema:1,completed:[],portraits:[...photos].map(([key,uri])=>[key,uri?{uri}:null]),thankYous:[...notes],catalog:albums.children.map(id=>[id,albums.childName(id)]),
       albums:albums.backup([...albums.records.keys()])});
     if(libraryChanged)void book.flush(catalogId);
-  },[book,revision,albums,setCards,thankEdits,photos,restorePhotos]);
+  },[session,book,revision,albums,setCards,thankEdits,photos,restorePhotos]);
   return null;
 }
 

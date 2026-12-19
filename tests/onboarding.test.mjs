@@ -63,3 +63,34 @@ test('only account creation receives the final progress indicator',async()=>{
     receiveTourMessage(message,props);
   assert.deepEqual(results,['start',{count:10,color:'#576849'},undefined]);
 });
+
+test('profile names transfer once to the session that signed in, after matching existing names',async()=>{
+  const {receiveTourMessage,activateWithProfiles,takeProfiles}=await import('../src/fold/tourMessage.ts');
+  let step;
+  receiveTourMessage('account:10:#9e5259:[" Sam ","sam","Jo  Lee","All albums","",false]',{
+    html:'',shown:()=>{},done:value=>{step=value;}
+  });
+  assert.deepEqual(step.profiles,['Sam','Jo Lee']);
+  await activateWithProfiles('first',step.profiles,async()=>{});
+  assert.deepEqual(takeProfiles('first',['SAM']),['Jo Lee']);
+  assert.deepEqual(takeProfiles('first',[]),[]);
+  await activateWithProfiles('second',step.profiles,async()=>{});
+  assert.deepEqual(takeProfiles('other',[]),[]);
+  await assert.rejects(activateWithProfiles('failed',step.profiles,async()=>{throw Error('offline')}));
+  assert.deepEqual(takeProfiles('failed',[]),[]);
+});
+
+test('browser redirects never put names in the URL or reuse a previous return',async()=>{
+  const {profileReturnUrl,resumeProfiles,takeProfiles}=await import('../src/fold/tourMessage.ts');
+  const data=new Map();
+  const tab={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+  const redirect=()=>new URL(profileReturnUrl('https://example.test',tab,['Sam']));
+  const url=redirect();
+  assert.ok(!url.href.includes('Sam'));
+  resumeProfiles('web',url.searchParams.get('profileSetup'),tab);
+  assert.deepEqual(takeProfiles('web',[]),['Sam']);
+  assert.equal(data.size,0);
+  redirect();
+  resumeProfiles('other',url.searchParams.get('profileSetup'),tab);
+  assert.deepEqual(takeProfiles('other',[]),[]);
+});

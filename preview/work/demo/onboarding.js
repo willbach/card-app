@@ -154,7 +154,7 @@ function mount(options,initial='welcome'){
   motivations:[...(prefs.motivations||[])],recipients:[...(prefs.recipients||[])],
   reminderInterests:[...(prefs.reminderInterests||[])],guide:'guided',
   firstName:prefs.firstName||'',accent:prefs.accent||'rose',
-  childrenEnabled:prefs.childrenEnabled??!!window.hasChildren?.(),children:[''],albums:[],scope:false,
+  childrenEnabled:prefs.childrenEnabled??!!window.hasChildren?.(),children:options.openAccount?[]:[''],albums:[],scope:false,
   quantity:'',batchInterest:false,source:''
  }
  let current=initial,history=[],nameEdited=false,changedKids=false,trialPassed=false,sampleSeen=false
@@ -202,7 +202,11 @@ function mount(options,initial='welcome'){
   const order=steps()
   const target=order[order.indexOf(current)+1]||'ready'
   // The Expo app owns real credentials. Never open the simulated account page there.
-  if(target==='account' && options.openAccount)return options.openAccount('account:'+(order.indexOf(target)+1)+':'+palette[state.accent][1])
+  if(target==='account' && options.openAccount){
+   const profiles=names()
+   const step='account:'+(order.indexOf(target)+1)+':'+palette[state.accent][1]
+   return options.openAccount(profiles.length?step+':'+JSON.stringify(profiles):step)
+  }
   go(target)
  }
  function back(){
@@ -225,7 +229,7 @@ function mount(options,initial='welcome'){
  }
  function render(){
   if(!nameEdited)state.firstName=get().firstName||''
-  if(current==='whose'&&!changedKids)state.childrenEnabled=window.FamilyAlbums?.enabled()??get().childrenEnabled??!!window.hasChildren?.()
+  if(!options.openAccount&&current==='whose'&&!changedKids)state.childrenEnabled=window.FamilyAlbums?.enabled()??get().childrenEnabled??!!window.hasChildren?.()
   const {accent,childrenEnabled,children,albums}=state
   const recipients=state.recipients
   let body='',footer=btn('next','Continue'),topRight=small('skip',options.replay?'Exit setup':'Skip setup')
@@ -267,7 +271,18 @@ function mount(options,initial='welcome'){
     break
    case 'whose':
     body=question(2)+head('Whose cards will you keep?',options.openAccount?'Choose one or both.':'Choose as many as you like.')+list('recipients',whose)
-    if(options.openAccount)break
+    if(options.openAccount){
+     if(recipients.includes('children')){
+      body+='<div class="obGroup">'+children.map((name,i)=>
+       '<div class="obInput"><label for="obChild'+i+'">Child’s first name or nickname</label><div>'+
+       '<input autocomplete="off" id="obChild'+i+'" data-child="'+i+'" maxlength="36" value="'+esc(name)+'">'+
+       btn('remove/'+i,glyph('close'),'','aria-label="Remove child '+(i+1)+'"')+'</div></div>').join('')+
+       small('child',glyph('plus')+(children.length?' Add another child':' Add a child profile'))+
+       note('After you sign in, each child gets a space in Albums. You can add photos there later.')+
+       '<div class="obError" role="alert"></div></div>'
+     }
+     break
+    }
     body+=
      pick('kids','Show child profiles',childrenEnabled,'Give each child a space in Albums.')+
      (childrenEnabled?'<div class="obGroup">'+children.map((name,i)=>'<label class="obInput">Child’s name · optional<div><input autocomplete="off" data-child="'+i+'" maxlength="36" placeholder="First name or nickname" value="'+esc(name)+'">'+(children.length>1?btn('remove/'+i,glyph('close'),'','aria-label="Remove child '+(i+1)+'"'):'')+'</div></label>').join('')+
@@ -361,7 +376,7 @@ function mount(options,initial='welcome'){
   root.querySelector('.obPage').focus({preventScroll:true})
  }
  function names(){
-  return state.childrenEnabled?state.children.map(n=>n.trim().replace(/\s+/g,' ')).filter(Boolean):[]
+  return (options.openAccount?state.recipients.includes('children'):state.childrenEnabled)?state.children.map(n=>n.trim().replace(/\s+/g,' ')).filter(Boolean):[]
  }
  function validate(){
   const children=names().map(n=>n.normalize('NFC').toLowerCase())
@@ -402,7 +417,10 @@ function mount(options,initial='welcome'){
    nameEdited=true
    if(options.openAccount)root.querySelector('[data-ob=next]').disabled=!state.firstName.trim()
   }
-  else if(e.target.hasAttribute('data-child'))state.children[+e.target.dataset.child]=e.target.value
+  else if(e.target.hasAttribute('data-child')){
+   state.children[+e.target.dataset.child]=e.target.value
+   root.querySelector('.obError').textContent=''
+  }
  }
  root.onclick=e=>{
   const button=e.target.closest('button[data-ob]')
@@ -417,7 +435,7 @@ function mount(options,initial='welcome'){
     if(key==='explore'){state.batchInterest=false;state.firstName=get().firstName||''}
     return next()
    case 'next':
-    if(current==='whose'&&!options.openAccount&&!validate())return
+    if(current==='whose'&&(!options.openAccount||state.recipients.includes('children'))&&!validate())return
     return next()
    case 'motivations':case 'recipients':case 'reminderInterests':case 'albums':{
     const arr=state[key]
