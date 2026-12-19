@@ -12,3 +12,11 @@ Use a development copy with the personal team and the production service. Use te
 8. Test the dedicated App Review account on a fresh install. Check that it can access the full app without access to a private inbox.
 
 Record the device, OS, commit and result for each step. Keep the distribution build on hold until the phone test is complete.
+
+## Compare onboarding before sign-in
+
+For a development copy, set `EXPO_PUBLIC_COMPARE_TOURS=1` when bundling the app. Leave this unset in production. The comparison screen appears when signed out. A skips the trial offer. B displays a simulated trial offer after the example card. No purchase takes place. The answers are temporary and do not change an account.
+
+Test both Guide me and Let me explore. Continue past privacy. Both paths should end on the real account screen. Select Test another onboarding before signing in to switch versions. The Sign in shortcut on the welcome page opens existing account login. A normal installation shows A on first use and remembers reaching the account step.
+
+Run `node preview/work/qa/iphone-tour.cjs` with playwright-core and its matching WebKit installed. This checks the walkthrough and its handoff to the app. Check actual sign-up and sign-in on the phone.

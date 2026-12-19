@@ -57,7 +57,15 @@ build-*.aab
 # Claude Code
 .claude/
 
-/preview/
+/preview/*
+!/preview/work/
+/preview/work/*
+!/preview/work/demo/
+/preview/work/demo/*
+!/preview/work/demo/index.html
+!/preview/work/demo/onboarding.js
+!/preview/work/demo/*.woff2
+/src/fold/tour.generated.json
 /api/
 /tests/
 *.ipa

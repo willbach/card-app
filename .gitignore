@@ -58,3 +58,5 @@ build-*.aab
 .claude/
 
 *.ipa
+
+/src/fold/tour.generated.json

@@ -1,3 +1,4 @@
+import Onboarding from '../../src/fold/Onboarding';
 import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, ActivityIndicator, Platform, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -73,6 +74,10 @@ function AuthButton({ title, onPress, icon, disabled, variant = 'secondary' }: A
 }
 
 export default function SignInScreen() {
+  return <Onboarding account={(create,replay)=><AccountScreen create={create} replay={replay}/>}/>;
+}
+
+function AccountScreen({create,replay}:{create:boolean;replay?:()=>void}) {
   const router = useRouter();
   const clerk = useClerk();
   const {startAppleAuthenticationFlow}=useSignInWithApple();
@@ -80,7 +85,7 @@ export default function SignInScreen() {
   const { signIn, isLoaded: signInLoaded } = useSignIn();
   const { signUp, isLoaded: signUpLoaded } = useSignUp();
 
-  const [mode, setMode] = useState<'login'|'register'>('login');
+  const [mode, setMode] = useState<'login'|'register'>(create?'register':'login');
   const [usePassword,setUsePassword] = useState(false);
   const [verifying,setVerifying] = useState(false);
   const [code,setCode] = useState('');
@@ -179,7 +184,7 @@ export default function SignInScreen() {
                 style={styles.logoImage}
               />
               <Text style={styles.appName}>Fold &amp; Keep</Text>
-              <Text style={styles.tagline}>Save your greeting & holiday cards</Text>
+              <Text style={styles.tagline}>{create?'Create your account or sign in':'Save your greeting & holiday cards'}</Text>
             </View>
 
             {/* Error Message */}
@@ -255,6 +260,9 @@ export default function SignInScreen() {
               <Text style={[styles.footerLink,{textAlign:'center',padding:12}]}>Explore the sample collection</Text>
             </Pressable>
             <View style={styles.termsSection}>
+              {replay&&<Pressable accessibilityRole="button" disabled={isLoading} onPress={replay}>
+                <Text style={[styles.footerLink,{padding:12}]}>Test another onboarding</Text>
+              </Pressable>}
               <Text style={styles.termsText}>
                 <Text style={styles.footerLink} onPress={()=>Linking.openURL('https://card-keeper.justinetien.com/privacy')}>Privacy Policy</Text>
                 {'   ·   '}

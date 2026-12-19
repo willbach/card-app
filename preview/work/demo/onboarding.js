@@ -193,7 +193,10 @@ function mount(options,initial='welcome'){
  }
  function next(){
   const order=steps()
-  go(order[order.indexOf(current)+1]||'ready')
+  const target=order[order.indexOf(current)+1]||'ready'
+  // The Expo app owns real credentials. Never open the simulated account page there.
+  if(target==='account' && options.openAccount)return finish(options.openAccount)
+  go(target)
  }
  function back(){
   if(root.hidden||!root.isConnected)return false
@@ -285,7 +288,7 @@ function mount(options,initial='welcome'){
     break
    case 'privacy':
     body=mark+head('Your cards are personal.')+'<div>'+
-     row('cloud',cloud?'Your scans auto-save':'A practice collection',cloud?'Your photos and unfinished scans are sent to cloud storage while you scan, even before you save a card.':'Cards and photos stay in memory and disappear when you reload this preview.')+
+     row('cloud',options.openAccount?'Private cloud storage':cloud?'Your scans auto-save':'A practice collection',options.openAccount?'After sign-in, your scans upload to your account while you edit them.':cloud?'Your photos and unfinished scans are sent to cloud storage while you scan, even before you save a card.':'Cards and photos stay in memory and disappear when you reload this preview.')+
      row('lock','You choose what to share','Scanning a card doesn’t send it to the person who wrote it.')+
      row('scan','Camera or gallery','You decide when to take a photo or choose one you already have.')+'</div>'
     break
@@ -321,6 +324,12 @@ function mount(options,initial='welcome'){
     body=mark+head('How did you discover Fold &amp; Keep?')+list('source',sources)+note('Optional preview question. Your answer isn’t stored or sent.')
     footer=btn('dismiss','Done')
     break
+  }
+  if(options.openAccount){
+   if(current==='welcome')topRight=small('skip','Sign in')
+   if(current==='trial')topRight=small('bypass','Not now')
+   if(current==='welcome')footer=btn('next','Get started '+glyph('next'))
+   if(current==='privacy')footer=btn('next','Continue to your account')
   }
   root.dataset.step=current
   root.innerHTML='<div class="obSheet"><div class="obTop">'+topLeft+middle+topRight+'</div><div class="obPage" tabindex="-1">'+body+'</div><div class="obBottom">'+footer+'</div></div>'

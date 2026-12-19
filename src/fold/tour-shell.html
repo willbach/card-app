@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
+<title>Fold &amp; Keep onboarding preview</title>
+<style>
+@font-face{font-family:Keepsake;src:url(Cormorant.woff2);font-weight:300 700}
+@font-face{font-family:Keepsake;src:url(Italic.woff2);font-weight:300 700;font-style:italic}
+@font-face{font-family:Body;src:url(Sans.woff2);font-weight:300 900}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--ink:#3b261e;--serif:Keepsake,Georgia,serif;color:var(--ink);font:500 16px Body,sans-serif}
+body,h2,p{margin:0}
+body{background:#fcf6ef;overflow:hidden}
+[hidden]{display:none!important}
+button{color:inherit;font:inherit;border:0;background:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;min-height:44px;min-width:44px;touch-action:manipulation;gap:.65em}
+svg{fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;width:1.55em;height:1.55em;flex:none}
+dialog{background:#fcf6ef;border:0;border-radius:20px;text-align:center;padding:16px;width:min(94vw,620px);color:var(--ink)}
+dialog::backdrop{background:#341e1ccb}
+dialog button{padding:0 12px;color:#903e48}
+#pages{display:flex;overflow:auto;scroll-snap-type:x mandatory}
+#pages img{width:100%;height:62dvh;object-fit:contain;flex:none;scroll-snap-align:center}
+#pages.zoom img{height:110dvh;width:175%}
+</style></head>
+<body>
+<dialog id="card" aria-label="Example birthday card">
+<div id="pages"></div>
+<button id="prev">Previous</button><button id="next">Next</button><button id="close">Done</button>
+</dialog>
+<script>
+const artFiles = /* IMAGES */;
+const setSources = root => root.querySelectorAll('img[src]').forEach(img=>{
+  const src = artFiles[img.getAttribute('src')];
+  if(src) img.src=src;
+});
+new MutationObserver(()=>setSources(document)).observe(document.body,{childList:true,subtree:true});
+const covers=['album1.jpg','album2.jpg','album3.jpg','album4.jpg'];
+window.starterCovers=()=>['Christmas','Birthdays','Our wedding','Family'].map((name,i)=>({
+  name,html:'<img src="'+covers[i]+'" alt=""><span>'+name+'</span>'
+}));
+const sample=['sophie.jpg','birthday-left.jpg','note-sophie.jpg','birthday-back.jpg'];
+const card=document.getElementById('card'),pages=document.getElementById('pages');
+function example(done){
+  pages.className='';
+  pages.innerHTML=sample.map((name,i)=>'<img src="'+name+'" alt="Page '+(i+1)+'">').join('');
+  pages.onclick=()=>pages.classList.toggle('zoom');
+  const move=direction=>{
+    pages.className='';
+    pages.scrollBy({left:direction*pages.clientWidth,behavior:'smooth'});
+  };
+  document.getElementById('prev').onclick=()=>move(-1);
+  document.getElementById('next').onclick=()=>move(1);
+  document.getElementById('close').onclick=()=>card.close();
+  card.onclose=done;
+  card.showModal();
+  pages.scrollLeft=0;
+}
+</script>
+<script>/* TOUR */</script>
+<script>
+function openAccount(action='account'){
+  if(window.ReactNativeWebView) window.ReactNativeWebView.postMessage(action);
+  else window.parent.postMessage('foldkeep:'+action,'*');
+}
+window.Onboarding.start({
+  variant:'__VARIANT__', preview:example, skip:()=>openAccount('login'), openAccount
+});
+</script></body></html>
