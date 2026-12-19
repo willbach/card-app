@@ -1,8 +1,8 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, ActivityIndicator, Platform, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { useSignInWithApple, useClerk, useSSO, useSignIn, useSignUp, useAuth } from '@clerk/clerk-expo';
+import { useSignInWithApple, useClerk, useSSO, useSignIn, useSignUp } from '@clerk/clerk-expo';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Linking from 'expo-linking';
 import Svg, { Path } from 'react-native-svg';
@@ -74,7 +74,6 @@ function AuthButton({ title, onPress, icon, disabled, variant = 'secondary' }: A
 
 export default function SignInScreen() {
   const router = useRouter();
-  const { isSignedIn, isLoaded: authLoaded } = useAuth();
   const clerk = useClerk();
   const {startAppleAuthenticationFlow}=useSignInWithApple();
   const { startSSOFlow } = useSSO();
@@ -91,13 +90,6 @@ export default function SignInScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Redirect to home if already signed in
-  useEffect(() => {
-    if (authLoaded && isSignedIn) {
-      router.replace('/collection');
-    }
-  }, [authLoaded, isSignedIn, router]);
-
   const handleAppleSignIn = useCallback(async () => {
     setIsLoading(true);
     setError(null);
@@ -105,7 +97,6 @@ export default function SignInScreen() {
       const { createdSessionId, setActive } = await startAppleAuthenticationFlow();
       if (createdSessionId && setActive) {
         await setActive({ session: createdSessionId });
-        router.replace('/collection');
       }
     } catch (err: any) {
       if (err.code==='ERR_REQUEST_CANCELED')return;
@@ -113,7 +104,7 @@ export default function SignInScreen() {
     } finally {
       setIsLoading(false);
     }
-  }, [startAppleAuthenticationFlow, router]);
+  }, [startAppleAuthenticationFlow]);
 
   const handleGoogleSignIn = useCallback(async () => {
     setIsLoading(true);
@@ -129,7 +120,6 @@ export default function SignInScreen() {
       });
       if (createdSessionId && setActive) {
         await setActive({ session: createdSessionId });
-        router.replace('/collection');
       }
     } catch (err: any) {
       if (err.code==='ERR_REQUEST_CANCELED')return;
@@ -137,7 +127,7 @@ export default function SignInScreen() {
     } finally {
       setIsLoading(false);
     }
-  }, [startSSOFlow, router, signIn]);
+  }, [startSSOFlow, signIn]);
 
   async function handleEmailSignIn() {
     if (!showEmailInput) { setShowEmailInput(true); return; }

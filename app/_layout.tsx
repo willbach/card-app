@@ -1,9 +1,8 @@
 import React from 'react';
-import { View, ActivityIndicator } from 'react-native';
 import { Stack } from 'expo-router';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { ClerkProvider, ClerkLoaded } from '@clerk/clerk-expo';
+import { ClerkProvider } from '@clerk/clerk-expo';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as WebBrowser from 'expo-web-browser';
 import { ToastProvider } from '../src/context/ToastContext';
@@ -47,30 +46,29 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.background }}>
       <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY} tokenCache={tokenCache}>
-        <ClerkLoaded>
-          <SafeAreaProvider>
-            <AuthProvider>
-              <ToastProvider>
-                <StatusBar style="dark" />
-                <AccountRoutes/>
-              </ToastProvider>
-            </AuthProvider>
-          </SafeAreaProvider>
-        </ClerkLoaded>
+        <SafeAreaProvider>
+          <AuthProvider>
+            <ToastProvider>
+              <StatusBar style="dark" />
+              <AccountRoutes/>
+            </ToastProvider>
+          </AuthProvider>
+        </SafeAreaProvider>
       </ClerkProvider>
     </GestureHandlerRootView>
   );
 }
 
 function AccountRoutes(){
-  const {isLoaded,isSignedIn,userId}=useAuthContext();
-  if(!isLoaded)return <ActivityIndicator style={{flex:1}}/>;
-  return <Stack key={userId??'guest'} screenOptions={{headerShown:false}}>
+  // Keep the root navigator mounted while Clerk changes sessions. The index
+  // route waits for token setup. Protected screens leave the history on sign-out.
+  const {isLoaded,isSignedIn}=useAuthContext();
+  return <Stack screenOptions={{headerShown:false}}>
     <Stack.Screen name="index"/>
     <Stack.Screen name="home"/>
     <Stack.Screen name="sso-callback"/>
-    <Stack.Protected guard={!isSignedIn}><Stack.Screen name="(auth)"/><Stack.Screen name="demo"/></Stack.Protected>
-    <Stack.Protected guard={isSignedIn}>
+    <Stack.Protected guard={isLoaded && !isSignedIn}><Stack.Screen name="(auth)"/><Stack.Screen name="demo"/></Stack.Protected>
+    <Stack.Protected guard={isLoaded && isSignedIn}>
       <Stack.Screen name="collection"/>
       <Stack.Screen name="settings"/>
       <Stack.Screen name="albums"/>
