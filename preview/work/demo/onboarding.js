@@ -169,7 +169,7 @@ function mount(options,initial='welcome'){
  const sending=()=>state.motivations.includes('sending')
  const meaningful=()=>state.motivations.some(x=>['clutter','moving','children','handwriting','love'].includes(x))
  const third=()=>sending()?'reminders':meaningful()?'quantity':'albums'
- const question=n=>'<div class="obKicker">Question '+n+' of '+(options.openAccount?2:3)+'</div>'
+ const question=n=>options.openAccount?'':'<div class="obKicker">Question '+n+' of 3</div>'
  const list=(key,choices)=>'<div class="obGroup">'+choices.map(([value,label,sub])=>pick(key+'/'+value,label,Array.isArray(state[key])?state[key].includes(value):state[key]===value,sub)).join('')+'</div>'
  const personalize=()=>state.motivations.includes('grief')?'Keep their words close.':state.motivations.includes('children')?'Keep the stories they’ll grow into.':sending()?'A little help staying in touch.':'A place for your memories.'
  const illustration=(a,b,c)=>'<div aria-hidden="true" class="obStill '+(!c?'obTwo':'')+'"><img src="'+a+'" alt=""><img src="'+b+'" alt="">'+(c?'<img src="'+c+'" alt="">':'')+'</div>'
