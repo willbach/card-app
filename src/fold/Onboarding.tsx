@@ -36,7 +36,8 @@ export default function Onboarding({account}:{account:(final:FinalStep|undefined
     <SafeAreaView style={[s.page,!!form&&{display:'none'}]}>
       {stage==='loading'?<ActivityIndicator color="#B25056" style={{flex:1}}/>:
         stage==='choose'?<Chooser choose={setStage}/>:
-        <TourFrame hidden={!!form} onRootBack={replay} shown={()=>void tracking.sync(true)} html={require('./tour.generated.json').html.replace('__VARIANT__',stage)} done={finish}/>}
+        <TourFrame hidden={!!form} onRootBack={replay} shown={()=>void tracking.sync(true)} html={require('./tour.generated.json').html
+          .replace('__VARIANT__',stage).replace('__PREVIEW_REVIEWS__',compareTours?'yes':'no')} done={finish}/>}
     </SafeAreaView>
     {form&&account(form.final,replay,()=>setForm(null))}
   </>;
@@ -52,7 +53,7 @@ function Chooser({choose}:{choose:(variant:'A'|'B')=>void}){
       <Pressable key={v} accessibilityRole="button" onPress={()=>choose(v)}
         style={({pressed})=>[s.button,{opacity:pressed?0.8:1}]}>
         <Text style={s.buttonTitle}>Onboarding {v}</Text>
-        <Text style={s.caption}>{v==='A'?'No paywall':'Paywall after album selection'}</Text>
+        <Text style={s.caption}>{v==='A'?'No paywall':'Reviews and paywall'}</Text>
       </Pressable>)}
     <Text style={s.copy}>Both end with real account creation or sign-in. No payment or trial will start.</Text>
   </View>;

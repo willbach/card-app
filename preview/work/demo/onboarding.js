@@ -77,6 +77,15 @@ styles.textContent=`
 #fkOnboarding .obRow svg{width:24px;color:var(--accent);margin-top:2px}
 #fkOnboarding .obRow p{margin-top:4px;font-size:.87em}
 #fkOnboarding .obRow strong{font-weight:650}
+#fkOnboarding .obReviews{display:grid;gap:14px}
+#fkOnboarding .obReviews figure{margin:0;display:flex;align-items:center;text-align:left;gap:18px;padding:16px 18px;background:#fffaf3;border:1px solid #e8d7c6;box-shadow:0 3px 6px #603c240a;border-radius:10px}
+#fkOnboarding .obReviews img{width:clamp(44px,14cqw,65px);aspect-ratio:3/4;object-fit:cover;box-shadow:0 2px 6px #603c2433;transform:rotate(-6deg)}
+#fkOnboarding .obReviews figure:nth-child(even) img{transform:rotate(5deg)}
+#fkOnboarding .obReviews figure>div{flex:1;min-width:0;overflow-wrap:anywhere}
+#fkOnboarding .obReviews blockquote{margin:0 0 8px;font:550 1.25em/1.2 var(--serif)}
+#fkOnboarding .obReviews figcaption{font-size:.82em;font-weight:600;color:var(--accent-deep)}
+#fkOnboarding .obLines{height:6px;border-radius:5px;margin:12px 0 14px;background:#eedfd1}
+#fkOnboarding .obLines:after{content:'';display:block;width:68%;height:100%;border-radius:inherit;background:inherit;transform:translateY(14px)}
 #fkOnboarding .obLetter{padding:clamp(19px,6cqw,35px);background:#fffaf0;border:1px solid #eadbca;border-radius:4px;box-shadow:0 6px 12px #73402a14;position:relative;text-align:left}
 #fkOnboarding .obLetter p{font:550 clamp(20px,6.4cqw,26px)/1.26 var(--serif);color:var(--ink)}
 #fkOnboarding .obLetter p+p{margin-top:.7em}
@@ -179,13 +188,15 @@ function mount(options,initial='welcome'){
   [illustration('left.jpg','right.jpg'),'Their words, in<br><i>their own hand.</i>','Photograph each side, then swipe to open a card and zoom in on every little detail.'],
   [illustration('birthday-left.jpg','note-sophie.jpg'),'A little thought<br><i>goes a long way.</i>','Keep track of thank-you notes, birthdays and the people you want to send a card to.']
  ]
+ const reviews=options.reviews||[]
+ const showReviews=variant==='B'&&options.openAccount&&(reviews.length||options.previewReviews)
  const steps=()=>{
   const setup=options.openAccount
    ? ['welcome','intro0','founder','name','why','whose','albums']
    : ['welcome','intro0','intro1','intro2','founder','route',
       ...(state.guide==='guided'?['name','why','whose',third(),...(third()==='albums'?[]:['albums'])]:[])]
   const showExample = variant!=='B' || !options.openAccount
-  return [...setup,...(showExample?['example']:[]),...(variant==='B'?['trial']:[]),'privacy','account','ready']
+  return [...setup,...(showExample?['example']:[]),...(showReviews?['reviews']:[]),...(variant==='B'?['trial']:[]),'privacy','account','ready']
  }
  function close(){
   if(!root.isConnected)return
@@ -330,14 +341,27 @@ function mount(options,initial='welcome'){
      note('Preview only. Each option simulates signing in. No credentials are collected and no account is created.')
     footer=small('next','Continue as a preview user')
     break
+   case 'reviews':{
+    const art=['anna.jpg','sophie.jpg','james.jpg']
+    const entries=reviews.length?reviews:art.map(()=>null)
+    body=head('Notes from<br><i>our community.</i>')+
+     (reviews.length?'':'<div class="obKicker">Review layout preview</div>')+
+     '<div class="obReviews">'+entries.map((review,i)=>
+      '<figure><img alt="" src="'+art[i%art.length]+'"><div>'+
+      (review?'<blockquote>“'+esc(review.quote)+'”</blockquote>'+(review.author?'<figcaption>'+esc(review.author)+'</figcaption>':''):
+        '<figcaption>Review '+(i+1)+'</figcaption><div class="obLines" aria-hidden="true"></div>')+
+      '</div></figure>').join('')+'</div>'+
+     (reviews.length?'':note('These spaces are reserved for approved reviews.'))
+    break
+   }
    case 'trial':
-    topRight=initial==='trial'?btn('cancel',glyph('close'),'','aria-label="Close and return"'):small('back','Not now')
+    topRight=initial==='trial'?btn('cancel',glyph('close'),'','aria-label="Close and return"'):'<span></span>'
     topLeft=initial==='trial'?'<span></span>':topLeft
     body=mark+head('Keep every card.','One collection, with room for all the memories still to come.')+
      '<div>'+row('card','Unlimited cards','Keep both sides, inside pages and extra inserts.')+row('cloud','Cloud storage','Keep your collection together as it grows.')+'</div>'+
      '<div class="obPlan"><div class="obKicker">Annual membership</div><strong>7 days free</strong><p>Then $29.99 per year</p></div>'+
      note('Preview only. No subscription starts, no payment details are collected and you won’t be charged.')
-    footer=btn('trial','Try the 7-day trial preview')+small('bypass','Continue without a trial')
+    footer=btn('trial','Try the 7-day trial preview')
     break
    case 'ready':{
     const name=state.firstName.trim()
@@ -367,7 +391,6 @@ function mount(options,initial='welcome'){
     footer=btn('next','Get started '+glyph('next'))
    }
    if(current==='name'&&!state.firstName.trim())footer=btn('next','Continue','obMain','disabled')
-   if(current==='trial')topRight=small('bypass','Not now')
    if(current==='privacy')footer=btn('next','Continue to your account')
   }
   if(root.dataset.step!==current)options.onStep?.(current)
@@ -475,7 +498,7 @@ function mount(options,initial='welcome'){
      if(backPressed===true)render();else next()
     })
    case 'cancel':return finish(options.cancel)
-   case 'bypass':case 'trial':
+   case 'trial':
     trialPassed=true
     if(initial==='trial'){
      set({trialPreview:true})

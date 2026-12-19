@@ -69,7 +69,10 @@ window.foldKeepBack=()=>{
   if(card.open)card.close('back');
   else if(document.querySelector('#fkOnboarding .obTop [data-ob="back"]'))window.Onboarding.back();
 };
+// Add only approved quotes here, with an optional author for each one.
+const reviews=[];
 window.Onboarding.start({
+  reviews, previewReviews:'__PREVIEW_REVIEWS__'==='yes',
   onStep:step=>window.ReactNativeWebView?.postMessage(step==='welcome'?'root':'nested'),
   variant:'__VARIANT__', preview:example, skip:()=>openAccount('login'), openAccount
 });

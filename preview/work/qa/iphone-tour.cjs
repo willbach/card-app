@@ -10,15 +10,17 @@ const assert=require('node:assert/strict');
     const errors=[];
     page.on('pageerror',err=>errors.push(err.message.slice(0,120)));
     for(const v of ['A','B'])for(const choice of ['sending','clutter','none']){
+      const preview=choice!=='none';
+      const hasReviews=v==='B'&&preview;
       await page.goto('about:blank');
       await page.setContent('<script>window.onmessage=e=>window.last=e.data</script><iframe sandbox="allow-scripts" style="border:0;position:fixed;inset:0;width:100%;height:100%"></iframe>');
-      await page.locator('iframe').evaluate((el,html)=>{el.srcdoc=html},documentTemplate().replace('__VARIANT__',v));
+      await page.locator('iframe').evaluate((el,html)=>{el.srcdoc=html},documentTemplate().replace('__VARIANT__',v).replace('__PREVIEW_REVIEWS__',preview?'yes':'no'));
       const frame=page.frameLocator('iframe'), root=frame.locator('#fkOnboarding');
       const swipeBack=()=>root.evaluate(()=>window.foldKeepBack());
       const click=key=>frame.locator('[data-ob="'+key+'"]').last().click();
       const step=async expected=>{
         assert.equal(await root.getAttribute('data-step'),expected);
-        const order=['welcome','intro0','founder','name','why','whose','albums',v==='A'?'example':'trial','privacy','account'];
+        const order=['welcome','intro0','founder','name','why','whose','albums',...(hasReviews?['reviews']:[]),v==='A'?'example':'trial','privacy','account'];
         const dots=root.locator('.obDots');
         assert.equal(await dots.locator('span').count(),order.length);
         assert.equal(await dots.getAttribute('aria-valuenow'),String(order.indexOf(expected)+1));
@@ -147,22 +149,36 @@ const assert=require('node:assert/strict');
           }
         }
       }else{
+        if(hasReviews){
+          await step('reviews');
+          assert.equal(await root.locator('.obReviews figure').count(),3);
+          assert.equal(await root.locator('blockquote').count(),0);
+          await swipeBack();
+          await step('albums');
+          await click('next');
+          await step('reviews');
+          await click('next');
+        }
         await step('trial');
+        assert.doesNotMatch(await root.innerText(),/not now|continue without a trial/i);
+        assert.equal(await root.locator('.obBottom button').count(),1);
+        assert.equal(await root.locator('[data-ob=bypass]').count(),0);
         await swipeBack();
-        await step('albums');
+        await step(hasReviews?'reviews':'albums');
         await click('next');
         await step('trial');
-        await click(choice==='sending'?'trial':'bypass');
+        await click('trial');
       }
       await step('privacy');
       await click('next');
-      const expected='foldkeep:account:10:#9e5259'+(choice==='sending'?':["Robin","Sam"]':'');
+      const expected='foldkeep:account:'+(hasReviews?11:10)+':#9e5259'+(choice==='sending'?':["Robin","Sam"]':'');
       await page.waitForFunction(message=>window.last===message,expected);
       // Native Back hides the account form and reveals this same document.
       await step('privacy');
       await swipeBack();
       await step(v==='A'?'example':'trial');
       await swipeBack();
+      if(hasReviews){await step('reviews');await swipeBack();}
       await step('albums');
       assert.equal(await frame.locator('.obBook[aria-pressed=true]').count(),choice==='sending'?2:0);
       assert.deepEqual(errors,[]);
