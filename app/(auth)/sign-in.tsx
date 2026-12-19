@@ -256,7 +256,7 @@ export default function SignInScreen() {
             </Pressable>
             <View style={styles.termsSection}>
               <Text style={styles.termsText}>
-                <Text style={styles.termsLink} onPress={()=>Linking.openURL('https://card-keeper.justinetien.com/privacy')}>Privacy Policy</Text>
+                <Text style={[styles.termsLink, styles.privacyLink]} onPress={()=>Linking.openURL('https://card-keeper.justinetien.com/privacy')}>Privacy Policy</Text>
                 {'   ·   '}
                 <Text style={styles.termsLink} onPress={()=>Linking.openURL('https://card-keeper.justinetien.com/support')}>Support</Text>
               </Text>
@@ -374,6 +374,9 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     textAlign: 'center',
     lineHeight: 18,
+  },
+  privacyLink: {
+    color: '#B25056',
   },
   termsLink: {
     color: colors.primary,
