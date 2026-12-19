@@ -252,13 +252,13 @@ export default function SignInScreen() {
             </View>
 
             <Pressable accessibilityRole="button" disabled={isLoading} onPress={()=>router.push('/demo')}>
-              <Text style={[styles.termsLink,{textAlign:'center',padding:12}]}>Explore the sample collection</Text>
+              <Text style={[styles.footerLink,{textAlign:'center',padding:12}]}>Explore the sample collection</Text>
             </Pressable>
             <View style={styles.termsSection}>
               <Text style={styles.termsText}>
-                <Text style={[styles.termsLink, styles.privacyLink]} onPress={()=>Linking.openURL('https://card-keeper.justinetien.com/privacy')}>Privacy Policy</Text>
+                <Text style={styles.footerLink} onPress={()=>Linking.openURL('https://card-keeper.justinetien.com/privacy')}>Privacy Policy</Text>
                 {'   ·   '}
-                <Text style={styles.termsLink} onPress={()=>Linking.openURL('https://card-keeper.justinetien.com/support')}>Support</Text>
+                <Text style={styles.footerLink} onPress={()=>Linking.openURL('https://card-keeper.justinetien.com/support')}>Support</Text>
               </Text>
             </View>
           </View>
@@ -375,8 +375,9 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 18,
   },
-  privacyLink: {
+  footerLink: {
     color: '#B25056',
+    fontWeight: '500',
   },
   termsLink: {
     color: colors.primary,
