@@ -1,0 +1,4 @@
+{
+  "compilerOptions": {}, "exclude":["**/*.web.ts","node_modules"],
+  "extends": "expo/tsconfig.base"
+}

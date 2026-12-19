@@ -1,0 +1,156 @@
+import {statusFor,type ThankRecord} from './senders';
+import React,{createContext,useContext,useEffect,useState,useSyncExternalStore} from 'react';
+import {AppState,Pressable,StyleSheet,Text,View} from 'react-native';
+import {randomUUID} from 'expo-crypto';
+import {DraftBook,catalogId,type Entry} from './draftBook';
+import {draftTransport} from './draftApi';
+import {accent,filled} from './preferences';
+import {colors,fonts,type Card} from './shared';
+import {useAlbums} from './Covers';
+
+const Context=createContext<DraftBook|null>(null);
+export const useBook=()=>useContext(Context)!;
+export function DraftProvider({scope,children}:{scope:string;children:React.ReactNode}){
+  const [book]=useState(()=>new DraftBook(randomUUID,draftTransport(scope)));
+  useEffect(()=>{
+    void book.list();
+    const sub=AppState.addEventListener('change',state=>{
+      book.flushAll();
+      if(state==='active')void book.list();
+    });
+    return ()=>{sub.remove();book.flushAll();};
+  },[book]);
+  return <Context.Provider value={book}>{children}</Context.Provider>;
+}
+
+const labels={
+  oversize:'Upload too large · Retry',session:'This session only',pending:'Saving…',saved:'Saved to cloud storage',error:'Cloud save failed · Retry',
+  conflict:'Changed elsewhere · Save a copy',loading:'Opening…',removing:'Discarding…',
+  removeError:'Discard failed · Retry',loadError:'Unable to open · Retry'
+};
+function Status({entry}:{entry:Entry}){
+  const book=useBook();
+  const canRetry=['oversize','error','conflict','removeError'].includes(entry.status);
+  const label=labels[entry.status];
+  return canRetry?<Pressable accessibilityRole="button" onPress={()=>book.retry(entry.id)} style={s.link}>
+    <Text style={[s.small,{color:'#953744'}]}>{label}</Text>
+  </Pressable>:<Text accessibilityLiveRegion="polite" style={s.small}>{label}</Text>;
+}
+
+export function SaveStrip({id,exit,busy}:{id:string;exit:()=>void;busy:boolean}){
+  const book=useBook();
+  useSyncExternalStore(book.subscribe,book.read);
+  const entry=book.entries.get(id);
+  if(!entry)return null;
+  return <View style={[s.row,{backgroundColor:'#F3E6DB',paddingHorizontal:12}]}>
+    <View style={{flex:1}}><Status entry={entry}/></View>
+    {entry.summary.kind!=='completed'&&<Pressable disabled={busy} accessibilityRole="button" style={s.link} onPress={exit}>
+      <Text style={[s.action,{color:accent()}]}>Save &amp; exit</Text>
+    </Pressable>}
+  </View>;
+}
+
+// Keep hydration alive when people navigate away from Home while scans load.
+// Only user edits trigger catalog writes, so reading never overwrites the server.
+export function CloudLibrary({setCards,thankEdits}:{setCards:React.Dispatch<React.SetStateAction<Card[]>>;thankEdits:Map<string,ThankRecord>}){
+  const book=useBook();
+  const albums=useAlbums();
+  const savedRevision=React.useRef(0);
+  const lastThankEdits=React.useRef(thankEdits);
+  const loadedNotes=React.useRef(new Map<string,ThankRecord>());
+  const revision=useSyncExternalStore(book.subscribe,book.read);
+  React.useLayoutEffect(()=>{
+    if(!book.cloud)return;
+    const incoming=book.takeIncoming();
+    if(incoming.snapshots.length){
+      const merged=new Map<string,(typeof incoming.snapshots)[number]['albums'][number]>();
+      const sections=new Map<string,string>();
+      for(const data of incoming.snapshots){
+        for(const [id,record] of data.thankYous??[])if(!loadedNotes.current.has(id))loadedNotes.current.set(id,record);
+        for(const [id,name] of data.catalog??[])if(!sections.has(id))sections.set(id,name);
+        for(const item of data.albums)if(!merged.has(item[0]))merged.set(item[0],item);
+      }
+      albums.restore([...merged.values()],[...sections],incoming.snapshots.some(s=>!!s.catalog));
+      const notes=new Map([...loadedNotes.current,...thankEdits]);
+      setCards(previous=>{
+        const existing=new Set(previous.map(c=>c.id));
+        return [...previous,...incoming.cards.filter(c=>!existing.has(c.id))].map(card=>{
+          const record=notes.get(card.id);
+          if(record)card=statusFor({...card,...record,id:card.id,images:card.images});
+          const id=card.recipientChildId;
+          const name=id&&!card.sent&&(albums.childName(id)||sections.get(id));
+          return name&&name!==card.recipient?{...card,recipient:name}:card;
+        });
+      });
+      return;
+    }
+    if(book.listing||book.listError||!book.catalogReady)return;
+    const libraryChanged=savedRevision.current!==albums.revision;
+    if(!libraryChanged&&lastThankEdits.current===thankEdits)return;
+    savedRevision.current=albums.revision;
+    lastThankEdits.current=thankEdits;
+    const notes=new Map([...loadedNotes.current,...thankEdits]);
+    book.put(catalogId,{schema:1,completed:[],thankYous:[...notes],catalog:albums.children.map(id=>[id,albums.childName(id)]),
+      albums:albums.backup([...albums.records.keys()])});
+    if(libraryChanged)void book.flush(catalogId);
+  },[book,revision,albums,setCards,thankEdits]);
+  return null;
+}
+
+export function DraftShelf({resume}:{resume:(id:string,album?:string)=>void}){
+  const book=useBook();
+  useSyncExternalStore(book.subscribe,book.read);
+  const [confirm,ask]=useState('');
+  const entries=[...book.entries.values()].sort((a,b)=>b.updatedAt-a.updatedAt);
+  const drafts=entries.filter(e=>e.summary.kind==='single'||e.summary.kind==='batch');
+  const backups=entries.filter(e=>(e.summary.kind==='completed'||e.summary.kind==='catalog')&&
+    ['error','oversize','conflict','removeError','loadError'].includes(e.status));
+  const open=async(id:string)=>{
+    const data=await book.open(id);
+    if(!data)return;
+    if(data.state)resume(id,data.state.initialAlbum);
+  };
+  const render=(e:Entry)=>{
+    return <View style={s.item} key={e.id}>
+      <Text numberOfLines={2} style={s.action}>{e.summary.title}</Text>
+      <Text style={s.small}>{e.summary.subtitle} · {new Date(e.updatedAt).toLocaleString()}</Text>
+      {!['saved','loadError'].includes(e.status)&&<Status entry={e}/>}
+      {!e.removing&&e.status!=='loading'&&(
+        confirm===e.id?<><Text style={s.small}>Discard these unfinished scans and details? Saved cards stay in your collection.</Text>
+          <View style={s.row}>
+            <Pressable accessibilityRole="button" style={s.link} onPress={()=>ask('')}><Text style={s.action}>Keep draft</Text></Pressable>
+            <Pressable accessibilityRole="button" style={s.link} onPress={()=>{ask('');void book.discard(e.id);}}>
+              <Text style={[s.action,{color:'#953744'}]}>Discard draft</Text>
+            </Pressable>
+          </View>
+        </>:<View style={s.row}>
+          <Pressable accessibilityRole="button" style={[s.primary,filled()]} onPress={()=>void open(e.id)}>
+            <Text style={[s.action,{color:'white'}]}>{e.status==='loadError'?'Retry':'Resume'}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" style={s.link} onPress={()=>ask(e.id)}><Text style={s.action}>Discard</Text></Pressable>
+        </View>
+      )}
+    </View>;
+  };
+  if(!drafts.length&&!backups.length&&!book.listError&&!book.listing)return null;
+  return <View style={{gap:8}}>
+    {book.listError?<Pressable accessibilityRole="button" style={s.link} onPress={()=>void book.list()}>
+      <Text style={s.action}>Couldn’t load your collection · Retry</Text></Pressable>:book.listing?<Text style={s.small}>Loading your collection…</Text>:null}
+    {!!drafts.length&&<Text style={s.title}>Unfinished scans</Text>}
+    {drafts.map(render)}
+    {backups.map(e=><View key={e.id} style={s.item}>
+      {e.status==='loadError'?<Pressable accessibilityRole="button" style={s.link} onPress={()=>void book.list()}>
+        <Text style={s.action}>Couldn’t load {e.summary.title} · Retry</Text>
+      </Pressable>:<><Text style={s.action}>{e.summary.title}</Text><Status entry={e}/></>}
+    </View>)}
+  </View>;
+}
+const s=StyleSheet.create({
+  row:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10},
+  title:{fontFamily:fonts.serif,fontSize:27,color:colors.ink},
+  action:{fontFamily:fonts.sans,fontSize:15,color:colors.ink},
+  small:{fontFamily:fonts.sans,fontSize:13,color:'#644A3B'},
+  link:{minHeight:44,justifyContent:'center',paddingHorizontal:4},
+  primary:{minHeight:44,alignItems:'center',justifyContent:'center',paddingHorizontal:20,borderRadius:24},
+  item:{borderRadius:15,padding:14,gap:5,backgroundColor:'#F5E9DF'},
+});

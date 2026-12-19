@@ -96,7 +96,7 @@ export default function AlbumsScreen() {
                 style={styles.input}
                 value={newAlbumName}
                 onChangeText={setNewAlbumName}
-                placeholder="Album name"
+                placeholder="e.g. Birthday cards 2026"
                 placeholderTextColor={colors.textSecondary}
                 autoFocus
               />

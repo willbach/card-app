@@ -1,4 +1,6 @@
-import { Tabs } from 'expo-router';
+import { Tabs, router, useFocusEffect } from 'expo-router';
+import { useCallback } from 'react';
+import { watchForOpen } from '../../src/fold/deviceReminders';
 import { Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,6 +10,7 @@ const MOBILE_TAB_HEIGHT = Platform.OS === 'android' ? 70 : 60;
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
+  useFocusEffect(useCallback(()=>watchForOpen(()=>router.push('/preview')),[]));
 
   return (
     <Tabs

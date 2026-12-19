@@ -86,6 +86,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [isLoaded, isSignedIn, getToken]);
 
   const handleSignOut = async () => {
+    if(userId){
+      try{await (await import('../fold/reminderApi')).unregister(userId);}
+      catch{ /* A network outage must never prevent signing out. */ }
+    }
     setAuthToken(null);
     setAuthTokenGetter(null);
     await signOut();

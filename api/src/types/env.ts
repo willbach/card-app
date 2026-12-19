@@ -7,12 +7,14 @@ export interface Env {
 
   // R2 Bucket for card images
   IMAGES: R2Bucket;
+  DRAFTS: R2Bucket;
 
   // Environment variables
   ENVIRONMENT: string;
 
   // Secrets
   CLERK_SECRET_KEY: string;
+  EXPO_ACCESS_TOKEN?: string;
 
   // R2 public URL for direct image access
   R2_PUBLIC_URL?: string;

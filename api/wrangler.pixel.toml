@@ -1,0 +1,22 @@
+# Isolated Android preview. No production bindings, public assets or routes.
+name = "foldkeep-pixel-preview"
+main = "src/pixel.ts"
+compatibility_date = "2025-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[vars]
+ENVIRONMENT = "pixel"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "foldkeep-pixel-drafts"
+database_id = "4167b6d2-14be-4087-9d8b-44a419b85ecd"
+
+[[r2_buckets]]
+binding = "DRAFTS"
+bucket_name = "foldkeep-pixel-drafts"
+
+[triggers]
+crons = ["*/15 * * * *"]

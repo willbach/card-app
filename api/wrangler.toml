@@ -25,6 +25,11 @@ database_id = "805455b3-bd70-49da-b310-7d5aa0151728"
 binding = "IMAGES"
 bucket_name = "card-images"
 
+# Dedicated private bucket. Never enable public access or a custom domain.
+[[r2_buckets]]
+binding = "DRAFTS"
+bucket_name = "foldkeep-private-scans-dev"
+
 # Secrets (set via: wrangler secret put SECRET_NAME)
 # CLERK_SECRET_KEY
 # R2_PUBLIC_URL
@@ -49,3 +54,12 @@ database_id = "805455b3-bd70-49da-b310-7d5aa0151728"
 [[env.production.r2_buckets]]
 binding = "IMAGES"
 bucket_name = "card-images"
+
+[[env.production.r2_buckets]]
+binding = "DRAFTS"
+bucket_name = "foldkeep-private-scans"
+
+# Only the production worker schedules deliveries. Development and production
+# currently point to the same remote D1 database. Test locally, never remotely.
+[env.production.triggers]
+crons = ["* * * * *"]

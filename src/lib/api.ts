@@ -38,7 +38,7 @@ export const setOnUnauthorized = (handler: (() => void | Promise<void>) | null) 
 export const getAuthToken = () => authToken;
 
 // Get a valid token, refreshing only when needed (10s buffer before expiry)
-async function getValidToken(): Promise<string | null> {
+export async function getValidToken(): Promise<string | null> {
   if (!authTokenGetter) return authToken;
 
   const now = Math.floor(Date.now() / 1000);

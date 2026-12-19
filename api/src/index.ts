@@ -14,6 +14,9 @@ import cardImagesRoutes from './routes/cardImages';
 import tagsRoutes from './routes/tags';
 import albumsRoutes from './routes/albums';
 import eventsRoutes from './routes/events';
+import drafts,{cleanDrafts} from './routes/drafts';
+import reminders from './routes/reminders';
+import { runReminders } from './lib/reminderPush';
 import uploadsRoutes from './routes/uploads';
 
 const app = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -72,6 +75,8 @@ app.get('/api/health', (c) => {
 });
 
 // API Routes
+app.route('/api/reminders', reminders);
+app.route('/api/drafts', drafts);
 app.route('/api/cards', cardsRoutes);
 app.route('/api/cards', cardImagesRoutes); // /api/cards/:cardId/images
 app.route('/api/tags', tagsRoutes);
@@ -113,4 +118,9 @@ app.onError((err, c) => {
   return c.json({ error: 'Internal server error' }, 500);
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  async scheduled(_event: ScheduledController, env: Env) {
+    await Promise.all([runReminders(env),cleanDrafts(env)]);
+  },
+};

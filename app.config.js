@@ -1,15 +1,15 @@
 module.exports = {
   expo: {
-    name: "Card Keeper",
+    name: "Fold & Keep",
     slug: "card-app",
     version: "1.0.0",
-    orientation: "portrait",
-    icon: "./assets/icon.png",
+    orientation: "default",
+    icon: "./assets/fold/app-icon.png",
     userInterfaceStyle: "light",
     newArchEnabled: true,
     scheme: "card-app",
     splash: {
-      image: "./assets/splash.png",
+      image: "./assets/fold/app-icon.png",
       resizeMode: "contain",
       backgroundColor: "#FFF9F5"
     },
@@ -22,17 +22,20 @@ module.exports = {
       buildNumber: "1"
     },
     android: {
-      icon: "./assets/icon.png",
+      ...(process.env.GOOGLE_SERVICES_JSON ? { googleServicesFile: process.env.GOOGLE_SERVICES_JSON } : {}),
+      icon: "./assets/fold/app-icon.png",
       adaptiveIcon: {
-        foregroundImage: "./assets/icon.png",
+        foregroundImage: "./assets/fold/app-icon.png",
         backgroundColor: "#FFF9F5"
       },
+      // Calendar composer only. Never grant the preview direct calendar access.
+      blockedPermissions: ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"],
       edgeToEdgeEnabled: true,
       versionCode: 1,
       package: "com.cardkeeper.app"
     },
     web: {
-      favicon: "./assets/favicon.png",
+      favicon: "./assets/fold/app-icon.png",
       bundler: "metro",
       output: "single",
       build: {
@@ -49,7 +52,9 @@ module.exports = {
     plugins: [
       "expo-router",
       "expo-secure-store",
-      "expo-image-picker"
+      "expo-notifications",
+      "expo-image-picker",
+      ["expo-calendar", { calendarPermission: false, remindersPermission: false }]
     ]
   }
 };

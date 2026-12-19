@@ -1,4 +1,5 @@
 import React from 'react';
+import { router } from 'expo-router';
 import { View, Text, StyleSheet, Pressable, Alert, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -61,6 +62,10 @@ export default function SettingsScreen() {
 
         {/* Settings Items */}
         <View style={styles.section}>
+          <Pressable style={styles.settingItem} onPress={() => router.push('/preview')}>
+            <Ionicons name="flower-outline" size={22} color={colors.primary} />
+            <Text style={styles.settingText}>Fold &amp; Keep · Scans and drafts</Text>
+          </Pressable>
           <Pressable style={styles.settingItem} onPress={handleSignOut}>
             <Ionicons name="log-out-outline" size={22} color={colors.error} />
             <Text style={[styles.settingText, { color: colors.error }]}>Sign Out</Text>
@@ -69,7 +74,7 @@ export default function SettingsScreen() {
 
         {/* App Info */}
         <View style={styles.appInfo}>
-          <Text style={styles.appInfoText}>Card Keeper v1.0.0</Text>
+          <Text style={styles.appInfoText}>Fold &amp; Keep v1.0.0</Text>
         </View>
       </PageContainer>
     </SafeAreaView>

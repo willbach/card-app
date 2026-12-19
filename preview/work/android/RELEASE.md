@@ -1,0 +1,14 @@
+# Fold & Keep Pixel preview releases
+
+Run from the workspace root on the build Mac. Keep the existing Android SDK, JDK, `preview.p12`, `pass.txt` and the Wrangler CLI under `card-app/api/node_modules/.bin`. Publishing uses the signed-in Cloudflare account with access to the existing `foldkeep-download` Pages project.
+
+1. Test the changed flows, including narrow layouts, and inspect any new bundled assets for private data. Run `python3 work/android/release.py --dry-run` for a temporary local build. It leaves released files and live services untouched.
+2. Run `python3 work/android/release.py --publish` once for a completed update. The command increments both manifest versions, runs `work/embed.py` and `work/android/build.sh` in isolation, checks the package, original signing certificate, permissions, embedded page and file list, and archives the exact signed APK in `outputs`. It then publishes only the APK, a ZIP containing that APK, two HTML pages and the response headers from a clean staging directory. Never deploy the workspace or the outputs folder.
+3. Run `python3 work/android/release.py --verify` to recheck the [landing page](https://foldkeep-download.pages.dev/), [APK](https://foldkeep-download.pages.dev/app.apk) and [ZIP](https://foldkeep-download.pages.dev/app.zip). The command compares signed bytes, hash, version, MIME types and download names. Both stable links and the landing page’s versioned links must work.
+4. If the build was archived and the upload or verification failed, check the error and run `--verify` again before retrying. Use `python3 work/android/release.py --retry` to republish that exact build without another version bump. If no version was archived, fix the failure and rerun `--publish`. Never replace missing signing material. A changed permission, package, signing key or unexpected bundled file requires review.
+
+The page templates live in `work/android/pages`. No release command installs the app, deploys the private Worker or changes the Expo app. An updated preview should be installed over the existing one to preserve access to its device-bound cloud key.
+
+## Offline image processing
+
+The build uses the unmodified OpenCV.js 4.12.0 bundle in `work/demo/vendor`. Its source, npm integrity, upstream WASM hash and license are recorded there. `work/embed.py` checks the pinned SHA-256 and embeds the library and notices in the standalone HTML. The loader initializes it on demand, with no CDN dependency. Fresh builds run `work/qa/offlineCV.cjs` with local Chrome, Node and the existing Playwright dependency in `work/qa`. This check prevents publishing a broken image processor and verifies that the page starts without initializing OpenCV, makes no external requests, initializes the runtime only once, and can find contours and line segments and rectify a synthetic two-page spread.

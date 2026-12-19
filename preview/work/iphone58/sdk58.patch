@@ -1,0 +1,43 @@
+--- src/fold/Crop.tsx
++++ src/fold/Crop.tsx
+@@ -280,4 +280,4 @@
+   stage:{flex:1,alignItems:'center',justifyContent:'center',backgroundColor:'#30231f',overflow:'hidden'},
+-  frame:{...StyleSheet.absoluteFillObject,alignItems:'center',justifyContent:'center'},
+-  wait:{...StyleSheet.absoluteFillObject,alignItems:'center',justifyContent:'center',backgroundColor:'#281812cc',gap:14},
++  frame:{...StyleSheet.absoluteFill,alignItems:'center',justifyContent:'center'},
++  wait:{...StyleSheet.absoluteFill,alignItems:'center',justifyContent:'center',backgroundColor:'#281812cc',gap:14},
+   hit:{position:'absolute',height:48,width:48,alignItems:'center',justifyContent:'center',...({touchAction:'none'} as object)},
+--- src/fold/Scanner.tsx
++++ src/fold/Scanner.tsx
+@@ -60,3 +60,3 @@
+ function photoUri(source:ImageSourcePropType) {
+-  return typeof source==='object'&&!Array.isArray(source)&&source.uri?.startsWith('data:image/')
++  return typeof source==='object'&&'uri' in source&&source.uri?.startsWith('data:image/')
+     ? source.uri : undefined;
+@@ -235,5 +235,5 @@
+   const [permission, request] = useCameraPermissions();
+-  const cameraFrame=useRef<View>(null);
++  const cameraFrame=useRef<React.ComponentRef<typeof View>>(null);
+   const camera = useRef<CameraView>(null),
+-    scroll = useRef<ScrollView>(null),
++    scroll = useRef<React.ComponentRef<typeof ScrollView>>(null),
+     lock = useRef(false);
+--- src/fold/FoldKeep.tsx
++++ src/fold/FoldKeep.tsx
+@@ -10,3 +10,2 @@
+ import { Ionicons } from '@expo/vector-icons';
+-import { router } from 'expo-router';
+ import { Card, colors, fontFiles, fonts, images, sampleCards } from './shared';
+@@ -258,5 +257,2 @@
+       <View style={[s.container,name==='scan'&&{maxWidth:960},(!!viewing||!!editing||!!scanCard)&&{display:'none'}]}>
+-        {signedIn && name!=='scan' && <Pressable style={s.banner} onPress={()=>router.back()}>
+-          <Text style={s.label}>Return to account</Text>
+-        </Pressable>}
+         <View style={{flex:1}}>
+--- src/fold/cropPixels.ts
++++ src/fold/cropPixels.ts
+@@ -6,3 +6,3 @@
+   const {Skia,ColorType,AlphaType,FilterMode,MipmapMode}=await import('@shopify/react-native-skia');
+-  const uri=Image.resolveAssetSource(photo).uri;
++  const uri=Image.resolveAssetSource(photo)?.uri; if(!uri)throw Error("Photo unavailable");
+   const bytes=uri.startsWith('data:') ? Skia.Data.fromBase64(uri.slice(uri.indexOf(',')+1))

@@ -1,27 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
 import { Redirect } from 'expo-router';
-import { View, ActivityIndicator, Platform } from 'react-native';
+import { View, ActivityIndicator, Platform, Text } from 'react-native';
 import { useAuthContext } from '../src/context/AuthContext';
 import { colors } from '../src/constants/theme';
 
 export default function Index() {
-  let isLoaded = true;
-  let isSignedIn = false;
+  if (process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY) return <AuthenticatedIndex />;
+  if (__DEV__) return <Redirect href="/preview" />;
+  return <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+    <Text>Sign-in is unavailable. Please check the account configuration.</Text>
+  </View>;
+}
+
+function AuthenticatedIndex() {
+  const { isLoaded, isSignedIn } = useAuthContext();
 
   // On native, give Clerk extra time to restore session from SecureStore
   const [nativeGracePeriodDone, setNativeGracePeriodDone] = useState(
     Platform.OS === 'web'
   );
   const gracePeriodRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  try {
-    const auth = useAuthContext();
-    isLoaded = auth.isLoaded;
-    isSignedIn = auth.isSignedIn;
-  } catch {
-    // AuthProvider not available, redirect to sign in
-    return <Redirect href="/(auth)/sign-in" />;
-  }
 
   useEffect(() => {
     if (Platform.OS === 'web') return;

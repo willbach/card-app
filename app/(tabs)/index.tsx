@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { View, FlatList, StyleSheet, RefreshControl } from 'react-native';
+import { View, Pressable, Text, FlatList, StyleSheet, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useCards } from '../../src/hooks/useApi';
@@ -36,6 +36,10 @@ export default function LibraryScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <PageContainer>
+        <Pressable accessibilityRole="button" onPress={()=>router.push('/preview')}
+          style={{padding:14,backgroundColor:'#F7EAE1',borderRadius:16,margin:10}}>
+          <Text style={{color:'#71353A',fontSize:16,fontWeight:'600'}}>Fold &amp; Keep · Scan cards and resume drafts</Text>
+        </Pressable>
         <FilterChips selected={occasionFilter} onSelect={setOccasionFilter} />
         <SortSelector selected={sort} onSelect={setSort} />
 
