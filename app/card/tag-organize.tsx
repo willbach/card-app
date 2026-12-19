@@ -1,3 +1,5 @@
+import {userMessage} from '../../src/lib/userErrors';
+import {LoadError,RetryMessage} from '../../src/components/LoadError';
 import {useAndroidBack} from '../../src/fold/useAndroidBack';
 import {confirmBack} from '../../src/fold/confirmBack';
 import React, { useState, useEffect } from 'react';
@@ -21,8 +23,8 @@ export default function TagOrganizeScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const toast = useToast();
-  const { data: card, isLoading: cardLoading } = useCard(id);
-  const { data: allTags, refetch: refetchTags } = useTags();
+  const { data: card, isLoading: cardLoading, error, refetch } = useCard(id);
+  const { data: allTags, error: tagError, refetch: refetchTags } = useTags();
 
   const [occasion, setOccasion] = useState<string | null>(null);
   const [senderName, setSenderName] = useState('');
@@ -58,8 +60,8 @@ export default function TagOrganizeScreen() {
       const newTag = await tagsApi.create({ name });
       setSelectedTags((prev) => [...prev, newTag]);
       refetchTags();
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to create tag');
+    } catch (err) {
+      toast.error(userMessage(err,'We couldn’t create this tag. Please try again.'));
     }
   };
 
@@ -91,13 +93,14 @@ export default function TagOrganizeScreen() {
 
       toast.success('Card updated');
       router.back();
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to save changes');
+    } catch (err) {
+      toast.error(userMessage(err,'We couldn’t save your changes. Please try again.'));
     } finally {
       setSaving(false);
     }
   };
 
+  if(error)return <LoadError message={error} retry={refetch}/>;
   if (cardLoading || !card) {
     return (
       <SafeAreaView style={styles.container}>
@@ -150,6 +153,7 @@ export default function TagOrganizeScreen() {
           <DatePicker value={receivedDate} onChange={setReceivedDate} />
 
           {/* Tags */}
+          {tagError&&<RetryMessage message="We couldn’t load your tags." retry={refetchTags}/>}
           <TagInput
             selectedTags={selectedTags}
             availableTags={allTags || []}

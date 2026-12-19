@@ -1,3 +1,5 @@
+import {userMessage} from '../../src/lib/userErrors';
+import {RetryMessage} from '../../src/components/LoadError';
 import {useAndroidBack} from '../../src/fold/useAndroidBack';
 import {confirmBack} from '../../src/fold/confirmBack';
 import React, { useState } from 'react';
@@ -22,7 +24,7 @@ export default function CreateCardScreen() {
   const router = useRouter();
   const toast = useToast();
   const { pickFromGallery, takePhoto } = useImagePicker();
-  const { data: allTags, refetch: refetchTags } = useTags();
+  const { data: allTags, error: tagError, refetch: refetchTags } = useTags();
 
   const [title, setTitle] = useState('');
   const [occasion, setOccasion] = useState<string | null>(null);
@@ -44,8 +46,8 @@ export default function CreateCardScreen() {
         const nextType = typeMap[images.length] || 'front';
         setImages((prev) => [...prev, { uri: result.uri, type: nextType }]);
       }
-    } catch (err: any) {
-      toast.error(err.message);
+    } catch (err) {
+      toast.error('We couldn’t open your photos. Check photo access in Settings.');
     }
   };
 
@@ -57,8 +59,8 @@ export default function CreateCardScreen() {
         const nextType = typeMap[images.length] || 'front';
         setImages((prev) => [...prev, { uri: result.uri, type: nextType }]);
       }
-    } catch (err: any) {
-      toast.error(err.message);
+    } catch (err) {
+      toast.error('We couldn’t open the camera. Check camera access in Settings.');
     }
   };
 
@@ -83,8 +85,8 @@ export default function CreateCardScreen() {
       const newTag = await tagsApi.create({ name });
       setSelectedTags((prev) => [...prev, newTag]);
       refetchTags();
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to create tag');
+    } catch (err) {
+      toast.error(userMessage(err,'We couldn’t create this tag. Please try again.'));
     }
   };
 
@@ -104,12 +106,13 @@ export default function CreateCardScreen() {
         receivedDate: receivedDate || undefined,
       });
 
+      let missingPhotos=false,missingTags=false;
       // 2. Upload images
       for (const img of images) {
         try {
           await cardImagesApi.upload(card.id, img.uri, img.type);
-        } catch (err) {
-          console.error('Failed to upload image:', err);
+        } catch {
+          missingPhotos=true;
         }
       }
 
@@ -117,15 +120,18 @@ export default function CreateCardScreen() {
       for (const tag of selectedTags) {
         try {
           await cardsApi.addTag(card.id, tag.id);
-        } catch (err) {
-          console.error('Failed to add tag:', err);
+        } catch {
+          missingTags=true;
         }
       }
 
-      toast.success('Card saved!');
+      if(missingPhotos||missingTags){
+        const missing=missingPhotos&&missingTags?'photos and tags':missingPhotos?'photos':'tags';
+        toast.error('Card saved. Some '+missing+' couldn’t be added.');
+      }else toast.success('Card saved!');
       router.replace(`/card/${card.id}`);
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to save card');
+    } catch (err) {
+      toast.error(userMessage(err,'We couldn’t save this card. Please try again.'));
     } finally {
       setSaving(false);
     }
@@ -180,6 +186,7 @@ export default function CreateCardScreen() {
           <DatePicker value={receivedDate} onChange={setReceivedDate} />
 
           {/* Tags */}
+          {tagError&&<RetryMessage message="We couldn’t load your tags." retry={refetchTags}/>}
           <TagInput
             selectedTags={selectedTags}
             availableTags={allTags || []}

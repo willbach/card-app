@@ -1,3 +1,4 @@
+import {ApiError} from './userErrors';
 import { Platform } from 'react-native';
 import { Card, CardImage, CardImageType, Tag, Album, CardEvent } from '../types/card';
 import { CardFilters } from '../types/api';
@@ -60,71 +61,34 @@ export async function getValidToken(): Promise<string | null> {
   return refreshPromise;
 }
 
-// Generic fetch wrapper with auth
-async function apiFetch<T>(
-  endpoint: string,
-  options: RequestInit = {}
-): Promise<T> {
-  const headers: HeadersInit = {
-    'Content-Type': 'application/json',
-    ...options.headers,
-  };
-
-  const token = await getValidToken();
-  if (token) {
-    (headers as Record<string, string>)['Authorization'] = `Bearer ${token}`;
-  }
-
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    ...options,
-    headers,
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Request failed' }));
-    const message = error.detail || error.error || 'Request failed';
-
-    if (response.status === 401 && token && onUnauthorized && !signingOut) {
-      signingOut = true;
-      Promise.resolve(onUnauthorized()).finally(() => {
-        signingOut = false;
-      });
+// JSON requests and multipart uploads share the same error boundary.
+async function apiFetch<T>(endpoint:string,options:RequestInit={}):Promise<T>{
+  const upload=options.body instanceof FormData;
+  const headers:Record<string,string>=upload?{}:{'Content-Type':'application/json'};
+  const token=await getValidToken();
+  if(token)headers.Authorization='Bearer '+token;
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),upload?45000:20000);
+  try{
+    const response=await fetch(API_BASE_URL+endpoint,{
+      ...options,headers:{...headers,...options.headers},signal:controller.signal,
+    });
+    if(response.status===401 && token && onUnauthorized && !signingOut){
+      signingOut=true;
+      void Promise.resolve().then(onUnauthorized).catch(()=>{}).finally(()=>{signingOut=false;});
     }
-    throw new Error(message);
-  }
-
-  // Handle 204 No Content
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  return response.json();
+    if(!response.ok)throw new ApiError(response.status);
+    if(response.status===204)return undefined as T;
+    return await response.json() as T;
+  }catch(error){
+    if(error instanceof ApiError)throw error;
+    if(controller.signal.aborted)throw new ApiError(408);
+    throw new ApiError(error instanceof SyntaxError?502:0);
+  }finally{clearTimeout(timeout);}
 }
 
-// File upload helper (no JSON content-type)
-async function apiUpload<T>(
-  endpoint: string,
-  formData: FormData
-): Promise<T> {
-  const token = await getValidToken();
-  const headers: Record<string, string> = {};
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    method: 'POST',
-    headers,
-    body: formData,
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Upload failed' }));
-    const message = error.detail || error.error || 'Upload failed';
-    throw new Error(message);
-  }
-
-  return response.json();
+function apiUpload<T>(endpoint:string,body:FormData){
+  return apiFetch<T>(endpoint,{method:'POST',body});
 }
 
 // ─── Cards API ───────────────────────────────────────────────────────────────

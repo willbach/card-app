@@ -50,7 +50,7 @@ function ToastItem({ toast, onDismiss }: { toast: ToastData; onDismiss: (id: str
   return (
     <Animated.View style={[styles.toast, animatedStyle]}>
       <Ionicons name={iconName} size={20} color={iconColor} />
-      <Text style={styles.toastText} numberOfLines={2}>{toast.message}</Text>
+      <Text style={styles.toastText} accessibilityLiveRegion="polite">{toast.message}</Text>
       <Pressable onPress={() => onDismiss(toast.id)} hitSlop={8}>
         <Ionicons name="close" size={18} color={colors.textSecondary} />
       </Pressable>

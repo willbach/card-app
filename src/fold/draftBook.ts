@@ -23,6 +23,7 @@ type Status='session'|'pending'|'saved'|'error'|'conflict'|'loading'|'removing'|
 export type Entry=Listing&{status:Status;local?:Snapshot;uploaded:Set<string>;dirty?:boolean;busy?:Promise<void>;
   removing?:boolean;timer?:ReturnType<typeof setTimeout>;attempt?:string;remote?:string};
 export type Transport=<T>(path:string,method?:string,body?:object)=>Promise<T>;
+const statusOf=(error:unknown)=>(error as {status?:number}|null)?.status;
 const prefix='data:image/jpeg;base64,';
 const validId=(id:string)=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(id);
 const validListing=(value:Listing)=>validId(value.id)&&Number.isInteger(value.version)&&
@@ -191,10 +192,10 @@ export class DraftBook {
       e.version=row.version;e.attempt=undefined;
       e.uploaded=new Set(photos.keys());
     }catch(err){
-      if((err as Error).message==='409'){
+      if(statusOf(err)===409){
         // A lost response can be reconciled, but never overwrite another phone's edits.
         const row=await request<Manifest>('/'+id).catch(err=>{
-          if((err as Error).message==='404'){
+          if(statusOf(err)===404){
             e.uploaded.clear();
             if(e.version)e.status='conflict';
           }
@@ -225,7 +226,7 @@ export class DraftBook {
         if(!e.removing)e.status='saved';
       }catch(err){
         e.dirty=true;
-        if(!e.removing&&e.status!=='conflict')e.status=(err as Error).message==='413'?'oversize':'error';
+        if(!e.removing&&e.status!=='conflict')e.status=statusOf(err)===413?'oversize':'error';
       }finally{e.busy=undefined;this.changed();}
     })();
     this.changed();
@@ -278,7 +279,7 @@ export class DraftBook {
       if(e.busy)await e.busy;
       try{await this.request('/'+(e.remote??id)+'?version='+e.version,'DELETE');}
       catch(err){
-        if((err as Error).message!=='404'){e.status='removeError';this.changed();return;}
+        if(statusOf(err)!==404){e.status='removeError';this.changed();return;}
       }
     }
     this.entries.delete(id);this.changed();

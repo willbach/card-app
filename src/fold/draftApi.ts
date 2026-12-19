@@ -1,3 +1,4 @@
+import {ApiError} from '../lib/userErrors';
 import {getValidToken} from '../lib/api';
 import {configured} from './reminderApi';
 import type {Transport} from './draftBook';
@@ -8,7 +9,7 @@ export function draftTransport(scope:string):Transport|undefined{
   return async <T>(path:string,method='GET',body?:object):Promise<T>=>{
     const token=await getValidToken();
     if(!token||JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub!==scope)
-      throw Error('Sign in again');
+      throw new ApiError(401);
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),45000);
     try{
@@ -18,7 +19,7 @@ export function draftTransport(scope:string):Transport|undefined{
           ...(body?{'Content-Type':binary?'image/jpeg':'application/json'}:{})},
         body:binary?body.buffer as ArrayBuffer:body?JSON.stringify(body):undefined
       });
-      if(!response.ok)throw Error(String(response.status));
+      if(!response.ok)throw new ApiError(response.status);
       return path.includes('/images/')&&method==='GET'?await response.arrayBuffer() as T:await response.json();
     }finally{clearTimeout(timer);}
   };

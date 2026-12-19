@@ -1,3 +1,4 @@
+import {LoadError} from '../../src/components/LoadError';
 import React, { useCallback } from 'react';
 import { View, Text, FlatList, StyleSheet, Pressable, ActivityIndicator, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -13,12 +14,13 @@ import { format } from 'date-fns';
 export default function EventDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { data: event, isLoading, refetch } = useEvent(id);
+  const { data: event, isLoading, error, refetch } = useEvent(id);
 
   const renderCard = useCallback(({ item }: { item: any }) => (
     <CardGridItem card={item} />
   ), []);
 
+  if(error)return <LoadError message={error} retry={refetch}/>;
   if (isLoading || !event) {
     return (
       <SafeAreaView style={styles.container}>

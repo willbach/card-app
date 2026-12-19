@@ -1,3 +1,4 @@
+import {LoadError} from '../../src/components/LoadError';
 import React, { useCallback } from 'react';
 import { View, Text, FlatList, StyleSheet, Pressable, ActivityIndicator, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -12,12 +13,13 @@ import { colors, spacing, fonts } from '../../src/constants/theme';
 export default function AlbumDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { data: album, isLoading, refetch } = useAlbum(id);
+  const { data: album, isLoading, error, refetch } = useAlbum(id);
 
   const renderCard = useCallback(({ item }: { item: any }) => (
     <CardGridItem card={item} />
   ), []);
 
+  if(error)return <LoadError message={error} retry={refetch}/>;
   if (isLoading || !album) {
     return (
       <SafeAreaView style={styles.container}>

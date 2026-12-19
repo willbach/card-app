@@ -1,3 +1,4 @@
+import {ApiError} from '../src/lib/userErrors.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -29,7 +30,7 @@ test('new edits during upload win, errors can retry, stale changes never overwri
     attempts++;
     if(attempts===1)book.put(key,{...snapshot(),state:{...snapshot().state,index:2}});
     if(attempts===2)throw Error('offline');
-    if(attempts===4)throw Error('409');
+    if(attempts===4)throw new ApiError(409);
     last=body;
     return {version:attempts};
   });
@@ -50,7 +51,7 @@ test('actual local Worker roundtrip and discarding a batch preserves its earlier
     const response=await mf.dispatchFetch('http://local/api/drafts'+path,{method,headers:{
       'test-user':'test-account','Content-Type':image?'image/jpeg':'application/json'},
       body:image?body:JSON.stringify(body)});
-    if(!response.ok)throw Error(String(response.status));
+    if(!response.ok)throw new ApiError(response.status);
     return image&&method==='GET'?response.arrayBuffer():response.json();
   };
   const key=id(),book=new DraftBook(id,request);

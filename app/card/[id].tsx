@@ -1,3 +1,5 @@
+import {userMessage} from '../../src/lib/userErrors';
+import {LoadError} from '../../src/components/LoadError';
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, Alert, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -16,9 +18,10 @@ export default function CardDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const toast = useToast();
-  const { data: card, isLoading, refetch } = useCard(id);
+  const { data: card, isLoading, error, refetch } = useCard(id);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
 
+  if(error)return <LoadError message={error} retry={refetch}/>;
   if (isLoading || !card) {
     return (
       <SafeAreaView style={styles.container}>
@@ -34,8 +37,8 @@ export default function CardDetailScreen() {
     try {
       await cardsApi.toggleFavorite(card.id);
       refetch();
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to update favorite');
+    } catch (err) {
+      toast.error(userMessage(err,'We couldn’t update your favorites. Please try again.'));
     } finally {
       setActionLoading(null);
     }
@@ -47,8 +50,8 @@ export default function CardDetailScreen() {
       await cardsApi.toggleArchive(card.id);
       toast.success(card.isArchived ? 'Card unarchived' : 'Card archived');
       refetch();
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to update archive');
+    } catch (err) {
+      toast.error(userMessage(err,'We couldn’t update the archive. Please try again.'));
     } finally {
       setActionLoading(null);
     }
@@ -61,8 +64,8 @@ export default function CardDetailScreen() {
         await cardsApi.delete(card.id);
         toast.success('Card deleted');
         router.back();
-      } catch (err: any) {
-        toast.error(err.message || 'Failed to delete card');
+      } catch (err) {
+        toast.error(userMessage(err,'We couldn’t delete this card. Please try again.'));
       } finally {
         setActionLoading(null);
       }

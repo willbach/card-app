@@ -25,9 +25,9 @@ export function DraftProvider({scope,children}:{scope:string;children:React.Reac
 }
 
 const labels={
-  oversize:'Upload too large · Retry',session:'This session only',pending:'Saving…',saved:'Saved to cloud storage',error:'Cloud save failed · Retry',
+  oversize:'This scan is too large to save. Try fewer photos.',session:'This session only',pending:'Saving…',saved:'Saved to cloud storage',error:'We couldn’t save your changes. Tap to retry.',
   conflict:'Changed elsewhere · Save a copy',loading:'Opening…',removing:'Discarding…',
-  removeError:'Discard failed · Retry',loadError:'Unable to open · Retry'
+  removeError:'We couldn’t discard this scan. Tap to retry.',loadError:'We couldn’t open this scan. Tap to retry.'
 };
 function Status({entry}:{entry:Entry}){
   const book=useBook();
@@ -123,7 +123,7 @@ export function DraftShelf({resume}:{resume:(id:string,album?:string)=>void}){
     return <View style={s.item} key={e.id}>
       <Text numberOfLines={2} style={s.action}>{e.summary.title}</Text>
       <Text style={s.small}>{e.summary.subtitle} · {new Date(e.updatedAt).toLocaleString()}</Text>
-      {!['saved','loadError'].includes(e.status)&&<Status entry={e}/>}
+      {e.status==='loadError'?<Text style={s.small}>We couldn’t open this scan.</Text>:e.status!=='saved'&&<Status entry={e}/>}
       {!e.removing&&e.status!=='loading'&&(
         confirm===e.id?<><Text style={s.small}>Discard these unfinished scans and details? Saved cards stay in your collection.</Text>
           <View style={s.row}>

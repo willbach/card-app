@@ -59,7 +59,25 @@ try{
     {variant:'B',starts:1,signups:0,returning_users:1,signup_percent:0}
   ]);
   const {cardsApi:cards,albumsApi:albums,eventsApi:events,tagsApi:tags,cardImagesApi:images}=api;
-  await assert.rejects(cards.list(),/Unauthorized/);
+  await assert.rejects(cards.list(),{status:401,message:'Please sign in again to continue.'});
+  const workerFetch=globalThis.fetch;
+  try{
+    const internal='SQL failed at private.example with HTTP 503';
+    const safe=status=>error=>{
+      assert.equal(error.status,status);
+      assert.doesNotMatch(error.message,/SQL|private|HTTP|[0-9]{3}|<html>/);
+      return true;
+    };
+    globalThis.fetch=async()=>Response.json({error:internal,detail:internal},{status:503});
+    await assert.rejects(cards.list(),safe(503));
+    await assert.rejects(tags.create({name:'Test'}),safe(503));
+    globalThis.fetch=async url=>url.startsWith('data:')?original(url):new Response(internal,{status:413});
+    await assert.rejects(images.upload('test','data:image/jpeg;base64,QQ==','front'),safe(413));
+    globalThis.fetch=async()=>new Response('<html>'+internal+'</html>');
+    await assert.rejects(cards.get('test'),safe(502));
+    globalThis.fetch=async()=>{throw new TypeError(internal)};
+    await assert.rejects(cards.list(),safe(0));
+  }finally{globalThis.fetch=workerFetch;}
   api.setAuthToken('owner');
   const card=await cards.create({title:'Birthday'});
   assert.equal((await cards.update(card.id,{title:'New'})).title,'New');
@@ -91,10 +109,10 @@ try{
   api.setAuthToken('other');
   const other=await cards.create({title:'Other'});
   assert.equal((await cards.list()).length,1);
-  await assert.rejects(cards.get(card.id),/not found/i);
+  await assert.rejects(cards.get(card.id),{status:404});
   api.setAuthToken('owner');
   await api.deleteAccount();
-  await assert.rejects(cards.list(),/deletion/);
+  await assert.rejects(cards.list(),{status:401});
   await api.eraseAccounts(env,Date.now()+360000);
   assert.equal(deleted,true);
   assert.equal((await (await report('user_admin')).json()).results[0].signups,0);

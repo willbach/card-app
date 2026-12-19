@@ -1,3 +1,4 @@
+import {signInMessage} from '../../src/lib/userErrors';
 import {useAndroidBack} from '../../src/fold/useAndroidBack';
 import type {FinalStep} from '../../src/fold/tourMessage';
 import Onboarding from '../../src/fold/Onboarding';
@@ -126,8 +127,8 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
         await setActive({ session: createdSessionId });
       }
     } catch (err: any) {
-      if (err.code==='ERR_REQUEST_CANCELED')return;
-      setError(err.errors?.[0]?.message || 'Failed to sign in with Apple');
+      if (err?.code==='ERR_REQUEST_CANCELED')return;
+      setError(signInMessage(err,'We couldn’t sign you in with Apple. Please try again.'));
     } finally {
       setIsLoading(false);
     }
@@ -149,8 +150,8 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
         await setActive({ session: createdSessionId });
       }
     } catch (err: any) {
-      if (err.code==='ERR_REQUEST_CANCELED')return;
-      setError(err.errors?.[0]?.message || err.message || 'Failed to sign in with Google');
+      if (err?.code==='ERR_REQUEST_CANCELED')return;
+      setError(signInMessage(err,'We couldn’t sign you in with Google. Please try again.'));
     } finally {
       setIsLoading(false);
     }
@@ -167,7 +168,7 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
           ? await signIn.attemptFirstFactor({strategy:'email_code',code:code.trim()})
           : await signUp.attemptEmailAddressVerification({code:code.trim()});
         if (result.status !== 'complete' || !result.createdSessionId)
-          throw Error('More verification is required. Try signing in again.');
+          return setError('More verification is required. Try signing in again.');
         await clerk.setActive({session:result.createdSessionId});
         return;
       }
@@ -179,18 +180,19 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
         const result = await signIn.create({identifier:email.trim(),password});
         setPassword('');
         if (result.status !== 'complete' || !result.createdSessionId)
-          throw Error('More verification is required. Choose email code to sign in.');
+          return setError('More verification is required. Choose email code to sign in.');
         await clerk.setActive({session:result.createdSessionId});
         return;
       } else {
         const attempt = await signIn.create({identifier:email.trim()});
         const factor = attempt.supportedFirstFactors?.find(f=>f.strategy==='email_code');
-        if (!factor || !('emailAddressId' in factor)) throw Error('Email codes are unavailable for this account.');
+        if (!factor || !('emailAddressId' in factor)) return setError('Email codes are unavailable for this account.');
         await signIn.prepareFirstFactor({strategy:'email_code',emailAddressId:factor.emailAddressId});
       }
       setVerifying(true);
     } catch (e:any) {
-      setError(e.errors?.[0]?.longMessage || e.message || 'Please try again.');
+      setError(signInMessage(e,verifying?'We couldn’t verify your code. Please try again.':
+        mode==='register'?'We couldn’t create your account. Please try again.':'We couldn’t sign you in. Please try again.'));
     } finally { setIsLoading(false); }
   }
 

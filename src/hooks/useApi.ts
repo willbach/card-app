@@ -1,3 +1,4 @@
+import {ApiError,userMessage} from '../lib/userErrors';
 import {useFocusEffect} from 'expo-router';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { cardsApi, tagsApi, albumsApi, eventsApi } from '../lib/api';
@@ -24,12 +25,13 @@ function useQuery<T>(fetcher: () => Promise<T>, deps: any[] = []): QueryState<T>
     setError(null);
     try {
       const result = await fetcher();
+      if(result==null)throw new ApiError(502);
       if (mountedRef.current) {
         setData(result);
       }
-    } catch (err: any) {
+    } catch (err) {
       if (mountedRef.current) {
-        setError(err.message || 'An error occurred');
+        setError(userMessage(err,'We couldn’t load this page. Please try again.'));
       }
     } finally {
       if (mountedRef.current) {

@@ -74,7 +74,7 @@ function usePlanner(scope:string,demo:boolean) {
         savedZone.current=zone;
         if(active)warn('');
       }catch(e){
-        if(active)warn(e instanceof remote.Conflict?'This list changed on another device. Reopen the preview before editing. Your changes have not synced.':'Changes have not synced. Check your connection and try again.');
+        if(active)warn(e instanceof remote.Conflict?'This list changed on another device. Reopen the app before editing. Your changes have not synced.':'Changes have not synced. Check your connection and try again.');
       }
     });
     return ()=>{active=false;};
@@ -94,7 +94,7 @@ function usePlanner(scope:string,demo:boolean) {
           return;
         }
         if(active)tokenWarn('');
-      }catch{if(active)tokenWarn('Could not update push registration. Check your connection and notification settings.');}
+      }catch{if(active)tokenWarn('We couldn’t update your notifications. Check your connection and notification settings.');}
     };
     void sync();
     const remove=enabled?device.onTokenChange(value=>{void sync(value);}):undefined;
