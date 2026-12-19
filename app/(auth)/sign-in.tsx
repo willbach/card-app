@@ -82,6 +82,7 @@ export default function SignInScreen() {
   const { signUp, isLoaded: signUpLoaded } = useSignUp();
 
   const [mode, setMode] = useState<'login'|'register'>('login');
+  const [usePassword,setUsePassword] = useState(false);
   const [verifying,setVerifying] = useState(false);
   const [code,setCode] = useState('');
   const [password,setPassword] = useState('');
@@ -157,6 +158,13 @@ export default function SignInScreen() {
         await signUp.create({emailAddress:email.trim(),password});
         await signUp.prepareEmailAddressVerification({strategy:'email_code'});
         setPassword('');
+      } else if (usePassword) {
+        const result = await signIn.create({identifier:email.trim(),password});
+        setPassword('');
+        if (result.status !== 'complete' || !result.createdSessionId)
+          throw Error('More verification is required. Choose email code to sign in.');
+        await clerk.setActive({session:result.createdSessionId});
+        return;
       } else {
         const attempt = await signIn.create({identifier:email.trim()});
         const factor = attempt.supportedFirstFactors?.find(f=>f.strategy==='email_code');
@@ -221,23 +229,32 @@ export default function SignInScreen() {
                 />
               )}
 
-              {showEmailInput && mode==='register' && !verifying &&
-                <TextInput style={styles.emailInput} placeholder="Create a password" value={password}
-                  secureTextEntry textContentType="newPassword" onChangeText={setPassword}/>}
+              {showEmailInput && (mode==='register'||usePassword) && !verifying &&
+                <TextInput style={styles.emailInput} placeholder={mode==='register'?'Create a password':'Password'} value={password}
+                  secureTextEntry editable={!isLoading} textContentType={mode==='register'?'newPassword':'password'} onChangeText={setPassword}/>}
               {verifying && <>
                 <Text>Enter the code sent to {email.trim()}.</Text>
                 <TextInput style={styles.emailInput} placeholder="Verification code" value={code}
                   textContentType="oneTimeCode" keyboardType="number-pad" onChangeText={setCode}/>
               </>}
               <AuthButton
-                title={isLoading ? 'Loading...' : verifying ? 'Verify code' : showEmailInput ? 'Send code' : 'Continue with Email'}
+                title={isLoading ? 'Loading...' : verifying ? 'Verify code' : showEmailInput ? (usePassword?'Sign in':'Send code') : 'Continue with Email'}
                 onPress={handleEmailSignIn}
                 icon={isLoading ? <ActivityIndicator size="small" color={colors.textPrimary} /> : <Ionicons name="mail-outline" size={20} color={colors.textPrimary} />}
-                disabled={isLoading || (showEmailInput && (!email.trim() || (verifying ? !code.trim() : mode==='register' && !password)))}
+                disabled={isLoading || (showEmailInput && (!email.trim() || (verifying ? !code.trim() : (mode==='register'||usePassword) && !password)))}
               />
+              {showEmailInput && !verifying && mode==='login' && (
+                <Pressable accessibilityRole="button" disabled={isLoading} onPress={()=>{
+                  setPassword('');setError(null);setUsePassword(value=>!value);
+                }}>
+                  <Text style={[styles.termsLink,{textAlign:'center',padding:10}]}>
+                    {usePassword?'Use email code':'Use password'}
+                  </Text>
+                </Pressable>
+              )}
               {showEmailInput && <Pressable disabled={isLoading} onPress={()=>{
                 if(!verifying)setMode(mode==='login'?'register':'login');
-                setCode('');setPassword('');setVerifying(false);setError(null);
+                setCode('');setPassword('');setUsePassword(false);setVerifying(false);setError(null);
               }}><Text style={[styles.termsLink,{textAlign:'center',padding:10}]}>
                 {verifying?'Change email or request a new code':mode==='login'?'Create an account':'I already have an account'}
               </Text></Pressable>}

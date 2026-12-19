@@ -38,4 +38,4 @@ Use a Mac with Xcode, CocoaPods and Fastlane. The prebuild plugin sets the minim
 eas build --local --platform ios --profile production --freeze-credentials --non-interactive --output "$HOME/Downloads/FoldKeep-$(date +%Y%m%d-%H%M%S).ipa"
 ```
 
-Verify the distribution certificate, production push entitlement, Apple sign-in entitlement, team, bundle ID and version before delivery. Sign-in uses Clerk email codes, Google with the `card-app://home` callback, and native Apple authentication on iOS. The web app offers email and Google. Test the production flow on an iPhone. The app registers a device token when the user grants notification permission and enables reminders.
+Verify the distribution certificate, production push entitlement, Apple sign-in entitlement, team, bundle ID and version before delivery. Sign-in uses Clerk email codes or a password, Google with the `card-app://home` callback, and native Apple authentication on iOS. The web app offers email and Google. Test the production flow on an iPhone. The app registers a device token when the user grants notification permission and enables reminders.

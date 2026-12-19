@@ -5,6 +5,8 @@ The iOS bundle ID is `com.williamgalebach.foldandkeep`.
 The SKU is `foldkeep-ios-001`. The primary language is English (US).
 The category is Lifestyle. The support address is will@galebach.xyz.
 
+[App Store Connect](https://appstoreconnect.apple.com/apps/6849553481) has a draft for version 1.0.0. The draft uses manual release. The app is free in all 175 current territories. New territories are enabled. Apple processed four iPhone screenshots and four iPad screenshots. The contact phone number stays in App Store Connect.
+
 ## Review notes
 
 Choose **Explore the sample collection** on the sign-in screen. Open a card from Home, browse Cards, then check Albums and People. The sample collection uses bundled images and does not save to an account.
@@ -17,6 +19,6 @@ To delete an account, return to the account screen. Open Settings and select **D
 
 - Provide App Review with access to the signed-in features. A sample collection alone does not demonstrate cloud sync or push delivery.
 - Check privacy responses for account email, names, user ID, device push token, user photos, notes, plan details and provider logs. Review the current Clerk, Cloudflare and Expo settings before making a declaration.
-- Confirm review contact details, age rating, pricing, territories, content rights and export compliance with the account holder.
+- Check the final age rating and export compliance against the shipping binary. The account holder confirmed content rights, availability, pricing and contact details.
 - Confirm working Apple and Google sign-in, email verification, two-account isolation, camera capture, restoring a saved scan and receiving a notification on a physical iPhone.
 - Verify that the Apple authorization is revoked when a user deletes an Apple-linked account. The Worker requests deletion from Clerk and retries failed requests.
