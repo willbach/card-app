@@ -26,7 +26,7 @@ const assert=require('node:assert/strict');
       await click('next');
       await step('founder');
       await click('next');
-      await step('name');
+      await step('name'); assert.match(await root.innerText(),/First name or nickname/i);
       const input=frame.locator('#obFirstName'),next=frame.locator('[data-ob=next]');
       assert.doesNotMatch(await root.innerText(),/optional|only used during this session|skip setup/i);
       assert(await input.evaluate(el=>el.required));

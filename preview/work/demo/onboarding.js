@@ -254,7 +254,7 @@ function mount(options,initial='welcome'){
    case 'name':
     body=mark+head('Make it <i>yours.</i>','What would you like us to call you?')+
      (options.openAccount
-      ? '<label class="obInput">Nickname<input id="obFirstName" required autocomplete="nickname" enterkeyhint="next" maxlength="40" placeholder="Your nickname" value="'+esc(state.firstName)+'"></label>'
+      ? '<label class="obInput">First name or nickname<input id="obFirstName" required autocomplete="nickname" enterkeyhint="next" maxlength="40" placeholder="Your first name or nickname" value="'+esc(state.firstName)+'"></label>'
       : '<label class="obInput">First name or nickname · optional<input id="obFirstName" autocomplete="off" maxlength="40" placeholder="Your name" value="'+esc(state.firstName)+'"></label>'+
         note(cloud?'If entered, your nickname is saved with your cloud collection.':'Your nickname is only used during this session.'))+
      '<div class="obKicker">Choose a button colour</div><div class="obSwatches">'+Object.entries(palette).map(([v,[label,color]])=>btn('accent/'+v,'<b style="background:'+color+'">'+glyph('check')+'</b>'+label,'','aria-pressed="'+(accent===v)+'"')).join('')+'</div>'
