@@ -169,7 +169,7 @@ function mount(options,initial='welcome'){
  const sending=()=>state.motivations.includes('sending')
  const meaningful=()=>state.motivations.some(x=>['clutter','moving','children','handwriting','love'].includes(x))
  const third=()=>sending()?'reminders':meaningful()?'quantity':'albums'
- const question=n=>'<div class="obKicker">Question '+n+' of 3</div>'
+ const question=n=>'<div class="obKicker">Question '+n+' of '+(options.openAccount?2:3)+'</div>'
  const list=(key,choices)=>'<div class="obGroup">'+choices.map(([value,label,sub])=>pick(key+'/'+value,label,Array.isArray(state[key])?state[key].includes(value):state[key]===value,sub)).join('')+'</div>'
  const personalize=()=>state.motivations.includes('grief')?'Keep their words close.':state.motivations.includes('children')?'Keep the stories they’ll grow into.':sending()?'A little help staying in touch.':'A place for your memories.'
  const illustration=(a,b,c)=>'<div aria-hidden="true" class="obStill '+(!c?'obTwo':'')+'"><img src="'+a+'" alt=""><img src="'+b+'" alt="">'+(c?'<img src="'+c+'" alt="">':'')+'</div>'
@@ -178,9 +178,13 @@ function mount(options,initial='welcome'){
   [illustration('left.jpg','right.jpg'),'Their words, in<br><i>their own hand.</i>','Photograph each side, then swipe to open a card and zoom in on every little detail.'],
   [illustration('birthday-left.jpg','note-sophie.jpg'),'A little thought<br><i>goes a long way.</i>','Keep track of thank-you notes, birthdays and the people you want to send a card to.']
  ]
- const steps=()=>['welcome','intro0','intro1','intro2','founder','route',
-  ...(state.guide==='guided'?['name','why','whose',third(),...(third()==='albums'?[]:['albums'])]:[]),
-  'example',...(variant==='B'?['trial']:[]),'privacy','account','ready']
+ const steps=()=>{
+  const setup=options.openAccount
+   ? ['welcome','founder','name','why','whose']
+   : ['welcome','intro0','intro1','intro2','founder','route',
+      ...(state.guide==='guided'?['name','why','whose',third(),...(third()==='albums'?[]:['albums'])]:[])]
+  return [...setup,'example',...(variant==='B'?['trial']:[]),'privacy','account','ready']
+ }
  function close(){
   if(!root.isConnected)return
   visible(false);root.remove()
@@ -192,6 +196,7 @@ function mount(options,initial='welcome'){
   history.push(current);current=step;render()
  }
  function next(){
+  if(options.openAccount&&current==='name'&&!state.firstName.trim())return
   const order=steps()
   const target=order[order.indexOf(current)+1]||'ready'
   // The Expo app owns real credentials. Never open the simulated account page there.
@@ -247,12 +252,16 @@ function mount(options,initial='welcome'){
     break
    case 'name':
     body=mark+head('Make it <i>yours.</i>','What would you like us to call you?')+
-     '<label class="obInput">First name or nickname · optional<input id="obFirstName" autocomplete="off" maxlength="40" placeholder="Your name" value="'+esc(state.firstName)+'"></label>'+
-     note(cloud?'If entered, your nickname is saved with your cloud collection.':'Your nickname is only used during this session.')+
+     (options.openAccount
+      ? '<label class="obInput">Nickname<input id="obFirstName" required autocomplete="nickname" enterkeyhint="next" maxlength="40" placeholder="Your nickname" value="'+esc(state.firstName)+'"></label>'
+      : '<label class="obInput">First name or nickname · optional<input id="obFirstName" autocomplete="off" maxlength="40" placeholder="Your name" value="'+esc(state.firstName)+'"></label>'+
+        note(cloud?'If entered, your nickname is saved with your cloud collection.':'Your nickname is only used during this session.'))+
      '<div class="obKicker">Choose a button colour</div><div class="obSwatches">'+Object.entries(palette).map(([v,[label,color]])=>btn('accent/'+v,'<b style="background:'+color+'">'+glyph('check')+'</b>'+label,'','aria-pressed="'+(accent===v)+'"')).join('')+'</div>'
     break
    case 'why':
-    body=question(1)+head('What brings you here?','Choose any that feel like you, or just continue.')+list('motivations',why)
+    body=question(1)+head('What brings you here?',options.openAccount
+     ? 'Hi, '+esc(state.firstName.trim())+'. Choose any that feel like you, or just continue.'
+     : 'Choose any that feel like you, or just continue.')+list('motivations',why)
     break
    case 'whose':
     body=question(2)+head('Whose cards will you keep?','Choose as many as you like.')+list('recipients',whose)+
@@ -326,9 +335,14 @@ function mount(options,initial='welcome'){
     break
   }
   if(options.openAccount){
-   if(current==='welcome')topRight=small('skip','Sign in')
+   topRight='<span></span>'
+   if(current==='welcome'){
+    topRight=small('skip','Sign in')
+    body+=note('Scan your cards, keep the handwriting, and remember who to thank.')
+    footer=btn('next','Get started '+glyph('next'))
+   }
+   if(current==='name'&&!state.firstName.trim())footer=btn('next','Continue','obMain','disabled')
    if(current==='trial')topRight=small('bypass','Not now')
-   if(current==='welcome')footer=btn('next','Get started '+glyph('next'))
    if(current==='privacy')footer=btn('next','Continue to your account')
   }
   root.dataset.step=current
@@ -372,7 +386,11 @@ function mount(options,initial='welcome'){
   if(scroll)el?.scrollIntoView({block:'nearest'})
  }
  root.oninput=e=>{
-  if(e.target.id==='obFirstName'){state.firstName=e.target.value;nameEdited=true}
+  if(e.target.id==='obFirstName'){
+   state.firstName=e.target.value
+   nameEdited=true
+   if(options.openAccount)root.querySelector('[data-ob=next]').disabled=!state.firstName.trim()
+  }
   else if(e.target.hasAttribute('data-child'))state.children[+e.target.dataset.child]=e.target.value
  }
  root.onclick=e=>{
