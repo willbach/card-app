@@ -1,9 +1,11 @@
+import {confirmBack} from './confirmBack';
+import {EdgeBack} from './EdgeBack';
 import {randomUUID} from 'expo-crypto';
 import {OwnerAvatar,ChildAvatar,ChildPhotoEditor,useChildPhotos} from './PersonPhotos';
 import {accent,filled} from './preferences';
 import React,{createContext,useContext,useId,useState} from 'react';
 import {KeyboardAvoidingView,Modal,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View,useWindowDimensions} from 'react-native';
-import {SafeAreaView} from 'react-native-safe-area-context';
+import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import {Image} from 'expo-image';
 import {Ionicons} from '@expo/vector-icons';
 import Svg,{Defs,LinearGradient,Path,Pattern,Rect,Stop} from 'react-native-svg';
@@ -179,6 +181,7 @@ export function ChildPicker({selected,toggle,albums=[],onRecipientCreated}:{
     show(id);
   };
   const cancel=()=>{photos.cancel(draftId);choose(false);confirm(false);show(null);};
+  const previous=()=>{if(!busy){if(confirming)confirm(false);else cancel();}};
   const erase=()=>{
     if(!editing||!confirming)return;
     removeChild(editing,albums);
@@ -231,45 +234,47 @@ export function ChildPicker({selected,toggle,albums=[],onRecipientCreated}:{
         <Ionicons name="create-outline" size={17} color={accent()}/><Text style={[s.text,{fontSize:14,color:accent()}]}>Edit child</Text>
       </Pressable>}
     </View>}
-    {(choosing||editing!==null)&&<Modal visible transparent animationType="fade" onRequestClose={()=>confirming?confirm(false):cancel()}>
-      <KeyboardAvoidingView style={s.overlay} behavior={Platform.OS==='ios'?'padding':undefined}>
-        <View style={s.childForm} accessibilityViewIsModal>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:12,padding:16}}>
-            {choosing?<><Text style={s.title}>Edit child</Text>
-              {filter?.map(id=><Pressable key={id} accessibilityRole="button" accessibilityLabel={'Edit '+childName(id)}
-                onPress={()=>open(id)} style={[s.person,{paddingLeft:6,gap:8}]}>
-                <OwnerPortrait id={id} size={32}/><Text style={[s.text,{flex:1}]}>{childName(id)}</Text>
-                <Ionicons name="create-outline" size={18} color={accent()}/>
-              </Pressable>)}
-              <Pressable accessibilityRole="button" onPress={cancel} style={s.button}><Text style={s.text}>Cancel</Text></Pressable>
-            </>:confirming&&editing?<><Text style={s.title}>Delete {childName(editing)}’s section?</Text>
-              <Text style={s.text}>No cards or albums will be deleted. Shared albums stay with the other children. Albums only in this section move to My albums.</Text>
-              <Text style={s.value}>The child’s photo will be removed. Albums with matching names will be numbered to keep them distinct.</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Confirm delete section" onPress={erase} style={[s.button,s.primary,{backgroundColor:'#92373A'}]}>
-                <Text style={[s.text,{color:'white'}]}>Delete section</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="Keep section" onPress={()=>confirm(false)} style={s.button}><Text style={s.text}>Keep section</Text></Pressable>
-            </>:<>
-            <Text style={s.title}>{editing?'Edit child':'Add child'}</Text>
-            <Text style={s.value}>{editing?'Changing the name or photo keeps every album in this section.':onRecipientCreated?'This adds a child to Albums and selects them as the recipient.':'Create a section for a child’s albums. No contact or card needed.'}</Text>
-            <TextInput accessibilityLabel="Child’s name" placeholder="Child’s name" maxLength={40}
-              value={draft} onChangeText={type} returnKeyType="done"
-              placeholderTextColor="#806f67" style={[s.input,s.text]}/>
-            {exists&&<Text style={s.error}>That section already exists.</Text>}
-            <ChildPhotoEditor id={draftId} name={clean} onBusy={setBusy}/>
-            <View style={{flexDirection:'row',justifyContent:'space-between',gap:8}}>
-              <Pressable accessibilityRole="button" accessibilityLabel={editing?'Cancel editing child':'Cancel adding child'} onPress={cancel} style={s.button}><Text style={s.text}>Cancel</Text></Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={editing?'Save child':'Create section'} disabled={busy||exists||!clean}
-                style={[s.button,s.primary,filled(),(busy||exists||!clean)&&{opacity:.45}]} onPress={submit}>
-                <Text style={[s.text,{color:'white'}]}>{editing?'Save child':'Create section'}</Text>
-              </Pressable>
-            </View>
-            {!!editing&&<Pressable accessibilityRole="button" accessibilityLabel="Delete child section" disabled={busy}
-              onPress={()=>confirm(true)} style={s.button}><Text style={[s.text,{color:'#92373A'}]}>Delete child section</Text></Pressable>}
-            </>}
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
+    {(choosing||editing!==null)&&<Modal visible transparent animationType="fade" onRequestClose={previous}>
+      <EdgeBack style={{flex:1}} enabled={!busy} back={previous}>
+        <KeyboardAvoidingView style={s.overlay} behavior={Platform.OS==='ios'?'padding':undefined}>
+          <View style={s.childForm} accessibilityViewIsModal>
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:12,padding:16}}>
+              {choosing?<><Text style={s.title}>Edit child</Text>
+                {filter?.map(id=><Pressable key={id} accessibilityRole="button" accessibilityLabel={'Edit '+childName(id)}
+                  onPress={()=>open(id)} style={[s.person,{paddingLeft:6,gap:8}]}>
+                  <OwnerPortrait id={id} size={32}/><Text style={[s.text,{flex:1}]}>{childName(id)}</Text>
+                  <Ionicons name="create-outline" size={18} color={accent()}/>
+                </Pressable>)}
+                <Pressable accessibilityRole="button" onPress={cancel} style={s.button}><Text style={s.text}>Cancel</Text></Pressable>
+              </>:confirming&&editing?<><Text style={s.title}>Delete {childName(editing)}’s section?</Text>
+                <Text style={s.text}>No cards or albums will be deleted. Shared albums stay with the other children. Albums only in this section move to My albums.</Text>
+                <Text style={s.value}>The child’s photo will be removed. Albums with matching names will be numbered to keep them distinct.</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="Confirm delete section" onPress={erase} style={[s.button,s.primary,{backgroundColor:'#92373A'}]}>
+                  <Text style={[s.text,{color:'white'}]}>Delete section</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="Keep section" onPress={()=>confirm(false)} style={s.button}><Text style={s.text}>Keep section</Text></Pressable>
+              </>:<>
+              <Text style={s.title}>{editing?'Edit child':'Add child'}</Text>
+              <Text style={s.value}>{editing?'Changing the name or photo keeps every album in this section.':onRecipientCreated?'This adds a child to Albums and selects them as the recipient.':'Create a section for a child’s albums. No contact or card needed.'}</Text>
+              <TextInput accessibilityLabel="Child’s name" placeholder="Child’s name" maxLength={40}
+                value={draft} onChangeText={type} returnKeyType="done"
+                placeholderTextColor="#806f67" style={[s.input,s.text]}/>
+              {exists&&<Text style={s.error}>That section already exists.</Text>}
+              <ChildPhotoEditor id={draftId} name={clean} onBusy={setBusy}/>
+              <View style={{flexDirection:'row',justifyContent:'space-between',gap:8}}>
+                <Pressable accessibilityRole="button" accessibilityLabel={editing?'Cancel editing child':'Cancel adding child'} onPress={cancel} style={s.button}><Text style={s.text}>Cancel</Text></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={editing?'Save child':'Create section'} disabled={busy||exists||!clean}
+                  style={[s.button,s.primary,filled(),(busy||exists||!clean)&&{opacity:.45}]} onPress={submit}>
+                  <Text style={[s.text,{color:'white'}]}>{editing?'Save child':'Create section'}</Text>
+                </Pressable>
+              </View>
+              {!!editing&&<Pressable accessibilityRole="button" accessibilityLabel="Delete child section" disabled={busy}
+                onPress={()=>confirm(true)} style={s.button}><Text style={[s.text,{color:'#92373A'}]}>Delete child section</Text></Pressable>}
+              </>}
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </EdgeBack>
     </Modal>}
   </View>;
 }
@@ -382,112 +387,125 @@ export function CoverEditor({names,initialName,suggestion,preselected,showChildr
   const current=colorFor(design);
   const motif=artFor(design);
   const preview=landscape?Math.min(138,Math.max(52,(height-200)*.65)):Math.min(148,Math.max(74,height*.166),width*.34);
-  return <Modal visible animationType="fade" onRequestClose={close}>
-    <SafeAreaView style={s.safe}>
-      <KeyboardAvoidingView style={[s.main,landscape&&{maxWidth:820}]} behavior={Platform.OS==='ios'?'padding':undefined}>
-        <View style={s.actions}>
-          <Pressable style={s.button} accessibilityRole="button" onPress={close}>
-            <Text style={s.text}>Cancel</Text>
-          </Pressable>
-          <Text style={s.title} numberOfLines={1} adjustsFontSizeToFit>{initialName?'Edit album':'New album'}</Text>
-          <Pressable style={[s.button,s.primary,filled(),invalid&&{opacity:.52}]} accessibilityRole="button" onPress={commit}
-            disabled={invalid} accessibilityState={{disabled:invalid}}>
-            <Text style={[s.text,{color:'white'}]}>{initialName?'Save':'Create'}</Text>
-          </Pressable>
-        </View>
-        <View style={{flex:1,flexDirection:landscape?'row':'column'}}>
-          <View style={[s.preview,landscape&&s.side]}>
-            <View style={[s.shadow,{width:preview}]} accessible accessibilityRole="image"
-              accessibilityLabel={pristine?'Original cover':current.name+' cover with '+motif.name}>
-              <Cover name={clean} design={selection}/>
-            </View>
-            <View style={[{gap:6},landscape?{width:'100%'}:{flex:1}]}>
-              {initialName==='Other'?<Text style={s.albumTitle} numberOfLines={2}>{clean}</Text>:<>
-                <Text style={s.text}>Album name</Text>
-                <TextInput value={value} onChangeText={type} accessibilityLabel={initialName?"Album name":"New album name"} maxLength={48}
-                  style={[s.text,s.input]} placeholder="e.g. Birthday cards 2026" placeholderTextColor="#806f67" returnKeyType="done"/>
-                {!!value&&invalid&&<Text style={s.error} accessibilityLiveRegion="polite">{error}</Text>}
-              </>}
-              {original&&<Pressable disabled={pristine} accessibilityRole="button" style={s.restore} onPress={()=>set(null)}>
-                <Text style={[s.text,{fontSize:13,color:accent()}]}>{pristine?'Original cover':'Restore original'}</Text>
-              </Pressable>}
-            </View>
-          </View>
-          <View style={{flex:1}}>
-            {initialName!=='Other'&&<Pressable accessibilityRole="button" accessibilityLabel="Choose children" accessibilityState={{expanded}}
-              onPress={()=>expand(!expanded)} style={[s.sectionToggle,{borderColor:accent()+'55'}]}>
-              <Ionicons name="people-outline" size={19} color={accent()}/>
-              <Text numberOfLines={1} style={[s.text,{flex:1,fontSize:14}]}>{assigned.length?'Children · '+assigned.map(childName).join(' & '):'My albums · Choose children'}</Text>
-              <Ionicons name={expanded?'chevron-up':'chevron-down'} size={18} color={accent()}/>
-            </Pressable>}
-            {expanded?<ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
-              <Text style={s.value}>Choose one or more children. With none selected, this album belongs to My albums.</Text>
-              <ChildPicker selected={assigned} toggle={toggle}/>
-              <Pressable accessibilityRole="button" style={[s.button,s.primary,filled()]} onPress={()=>expand(false)}>
-                <Text style={[s.text,{color:'white'}]}>Back to cover</Text>
+  const initial=React.useRef({value,selection,assigned});
+  const previous=()=>{
+    if(expanded){expand(false);return;}
+    const before=initial.current;
+    const changed=value!==before.value || selection!==before.selection ||
+      assigned.length!==before.assigned.length || assigned.some(id=>!before.assigned.includes(id));
+    if(!confirmBack(changed,close))close();
+  };
+  return <Modal visible animationType="fade" onRequestClose={previous}>
+    {/* The full-screen modal has its own native view hierarchy on iOS. */}
+    <SafeAreaProvider>
+      <SafeAreaView style={s.safe}>
+        <EdgeBack style={{flex:1}} back={previous}>
+          <KeyboardAvoidingView style={[s.main,landscape&&{maxWidth:820}]} behavior={Platform.OS==='ios'?'padding':undefined}>
+            <View style={s.actions}>
+              <Pressable style={s.button} accessibilityRole="button" onPress={close}>
+                <Text style={s.text}>Cancel</Text>
               </Pressable>
-            </ScrollView>:<>
-            <View style={s.tabs} accessibilityRole="tablist">
-              {tabs.map(name=><Pressable key={name} accessibilityRole="tab" accessibilityState={{selected:tab===name}}
-                accessibilityLabel={name} onPress={()=>setTab(name)} style={[s.tab,tab===name&&filled()]}>
-                <Text style={[s.text,{fontSize:14},tab===name&&{color:'white'}]}>{name}</Text>
-              </Pressable>)}
+              <Text style={s.title} numberOfLines={1} adjustsFontSizeToFit>{initialName?'Edit album':'New album'}</Text>
+              <Pressable style={[s.button,s.primary,filled(),invalid&&{opacity:.52}]} accessibilityRole="button" onPress={commit}
+                disabled={invalid} accessibilityState={{disabled:invalid}}>
+                <Text style={[s.text,{color:'white'}]}>{initialName?'Save':'Create'}</Text>
+              </Pressable>
             </View>
-            <ScrollView key={tab} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={s.body}>
-              {tab!=='Custom'?<>
-                <Text style={s.value}>Choose a design. Fine-tune it in Custom.</Text>
-                <View style={s.grid}>
-                  {themes.filter(t=>t.category===tab).map(t=>{
-                    const checked=!pristine&&design.color===t.color&&design.motif===t.motif;
-                    return <Pressable key={t.name} accessibilityRole="radio" aria-checked={checked} accessibilityState={{checked}}
-                      accessibilityLabel={t.name+' theme'} onPress={()=>set({color:t.color,motif:t.motif})} style={s.theme}>
-                      <View style={[s.frame,{flexBasis:78,flexGrow:0,flexShrink:0,height:78},checked&&{borderColor:accent()}]}>
-                        <View style={[s.symbol,{backgroundColor:colorFor(t).hex}]}>
-                          <Emblem path={artFor(t).path}/>
-                          {checked&&<View style={[s.check,filled()]}><Ionicons name="checkmark" size={12} color="white"/></View>}
-                        </View>
-                      </View>
-                      <Text style={[s.text,{fontSize:13,textAlign:'center'}]}>{t.name}</Text>
-                    </Pressable>;
-                  })}
+            <View style={{flex:1,flexDirection:landscape?'row':'column'}}>
+              <View style={[s.preview,landscape&&s.side]}>
+                <View style={[s.shadow,{width:preview}]} accessible accessibilityRole="image"
+                  accessibilityLabel={pristine?'Original cover':current.name+' cover with '+motif.name}>
+                  <Cover name={clean} design={selection}/>
                 </View>
-              </>:<>
-                <Text style={s.section}>Cloth color{!pristine&&<Text style={s.value}>   {current.name}</Text>}</Text>
-                <View style={s.palette}>
-                  {cloth.map(c=>{
-                    const checked=!pristine&&current.id===c.id;
-                    return <Pressable key={c.id} accessibilityRole="radio" accessibilityLabel={c.name}
-                      aria-checked={checked} accessibilityState={{checked}} onPress={()=>set({...design,color:c.id})} style={s.colorHit}>
-                      <View style={[s.ring,checked&&{borderColor:c.hex}]}>
-                        <View style={[s.swatch,{backgroundColor:c.hex}]}>
-                          {checked&&<Ionicons name="checkmark" size={18} color="white"/>}
-                        </View>
-                      </View>
-                    </Pressable>;
-                  })}
+                <View style={[{gap:6},landscape?{width:'100%'}:{flex:1}]}>
+                  {initialName==='Other'?<Text style={s.albumTitle} numberOfLines={2}>{clean}</Text>:<>
+                    <Text style={s.text}>Album name</Text>
+                    <TextInput value={value} onChangeText={type} accessibilityLabel={initialName?"Album name":"New album name"} maxLength={48}
+                      style={[s.text,s.input]} placeholder="e.g. Birthday cards 2026" placeholderTextColor="#806f67" returnKeyType="done"/>
+                    {!!value&&invalid&&<Text style={s.error} accessibilityLiveRegion="polite">{error}</Text>}
+                  </>}
+                  {original&&<Pressable disabled={pristine} accessibilityRole="button" style={s.restore} onPress={()=>set(null)}>
+                    <Text style={[s.text,{fontSize:13,color:accent()}]}>{pristine?'Original cover':'Restore original'}</Text>
+                  </Pressable>}
                 </View>
-                <Text style={s.section}>Illustration{!pristine&&<Text style={s.value}>   {motif.name}</Text>}</Text>
-                <View style={s.grid}>
-                  {motifs.map(m=>{
-                    const checked=!pristine&&m.id===motif.id;
-                    return <Pressable key={m.id} accessibilityRole="radio" accessibilityLabel={m.name}
-                      aria-checked={checked} accessibilityState={{checked}} onPress={()=>set({...design,motif:m.id})} style={s.tile}>
-                      <View style={[s.frame,checked&&{borderColor:accent()}]}>
-                        <View style={[s.symbol,{backgroundColor:current.hex}]}>
-                          <Emblem path={m.path}/>
-                          {checked&&<View style={[s.check,filled()]}><Ionicons name="checkmark" size={12} color="white"/></View>}
-                        </View>
-                      </View>
-                    </Pressable>;
-                  })}
+              </View>
+              <View style={{flex:1}}>
+                {initialName!=='Other'&&<Pressable accessibilityRole="button" accessibilityLabel="Choose children" accessibilityState={{expanded}}
+                  onPress={()=>expand(!expanded)} style={[s.sectionToggle,{borderColor:accent()+'55'}]}>
+                  <Ionicons name="people-outline" size={19} color={accent()}/>
+                  <Text numberOfLines={1} style={[s.text,{flex:1,fontSize:14}]}>{assigned.length?'Children · '+assigned.map(childName).join(' & '):'My albums · Choose children'}</Text>
+                  <Ionicons name={expanded?'chevron-up':'chevron-down'} size={18} color={accent()}/>
+                </Pressable>}
+                {expanded?<ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
+                  <Text style={s.value}>Choose one or more children. With none selected, this album belongs to My albums.</Text>
+                  <ChildPicker selected={assigned} toggle={toggle}/>
+                  <Pressable accessibilityRole="button" style={[s.button,s.primary,filled()]} onPress={()=>expand(false)}>
+                    <Text style={[s.text,{color:'white'}]}>Back to cover</Text>
+                  </Pressable>
+                </ScrollView>:<>
+                <View style={s.tabs} accessibilityRole="tablist">
+                  {tabs.map(name=><Pressable key={name} accessibilityRole="tab" accessibilityState={{selected:tab===name}}
+                    accessibilityLabel={name} onPress={()=>setTab(name)} style={[s.tab,tab===name&&filled()]}>
+                    <Text style={[s.text,{fontSize:14},tab===name&&{color:'white'}]}>{name}</Text>
+                  </Pressable>)}
                 </View>
-              </>}
-            </ScrollView>
-            </>}
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+                <ScrollView key={tab} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={s.body}>
+                  {tab!=='Custom'?<>
+                    <Text style={s.value}>Choose a design. Fine-tune it in Custom.</Text>
+                    <View style={s.grid}>
+                      {themes.filter(t=>t.category===tab).map(t=>{
+                        const checked=!pristine&&design.color===t.color&&design.motif===t.motif;
+                        return <Pressable key={t.name} accessibilityRole="radio" aria-checked={checked} accessibilityState={{checked}}
+                          accessibilityLabel={t.name+' theme'} onPress={()=>set({color:t.color,motif:t.motif})} style={s.theme}>
+                          <View style={[s.frame,{flexBasis:78,flexGrow:0,flexShrink:0,height:78},checked&&{borderColor:accent()}]}>
+                            <View style={[s.symbol,{backgroundColor:colorFor(t).hex}]}>
+                              <Emblem path={artFor(t).path}/>
+                              {checked&&<View style={[s.check,filled()]}><Ionicons name="checkmark" size={12} color="white"/></View>}
+                            </View>
+                          </View>
+                          <Text style={[s.text,{fontSize:13,textAlign:'center'}]}>{t.name}</Text>
+                        </Pressable>;
+                      })}
+                    </View>
+                  </>:<>
+                    <Text style={s.section}>Cloth color{!pristine&&<Text style={s.value}>   {current.name}</Text>}</Text>
+                    <View style={s.palette}>
+                      {cloth.map(c=>{
+                        const checked=!pristine&&current.id===c.id;
+                        return <Pressable key={c.id} accessibilityRole="radio" accessibilityLabel={c.name}
+                          aria-checked={checked} accessibilityState={{checked}} onPress={()=>set({...design,color:c.id})} style={s.colorHit}>
+                          <View style={[s.ring,checked&&{borderColor:c.hex}]}>
+                            <View style={[s.swatch,{backgroundColor:c.hex}]}>
+                              {checked&&<Ionicons name="checkmark" size={18} color="white"/>}
+                            </View>
+                          </View>
+                        </Pressable>;
+                      })}
+                    </View>
+                    <Text style={s.section}>Illustration{!pristine&&<Text style={s.value}>   {motif.name}</Text>}</Text>
+                    <View style={s.grid}>
+                      {motifs.map(m=>{
+                        const checked=!pristine&&m.id===motif.id;
+                        return <Pressable key={m.id} accessibilityRole="radio" accessibilityLabel={m.name}
+                          aria-checked={checked} accessibilityState={{checked}} onPress={()=>set({...design,motif:m.id})} style={s.tile}>
+                          <View style={[s.frame,checked&&{borderColor:accent()}]}>
+                            <View style={[s.symbol,{backgroundColor:current.hex}]}>
+                              <Emblem path={m.path}/>
+                              {checked&&<View style={[s.check,filled()]}><Ionicons name="checkmark" size={12} color="white"/></View>}
+                            </View>
+                          </View>
+                        </Pressable>;
+                      })}
+                    </View>
+                  </>}
+                </ScrollView>
+                </>}
+              </View>
+            </View>
+          </KeyboardAvoidingView>
+        </EdgeBack>
+      </SafeAreaView>
+    </SafeAreaProvider>
   </Modal>;
 }
 

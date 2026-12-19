@@ -1,10 +1,11 @@
+import {EdgeBack,useEdgeBack} from './EdgeBack';
 import * as remote from './reminderApi';
 import * as device from './deviceReminders';
 import {randomUUID} from 'expo-crypto';
 import {localTime,parseTime,postpone,reminderSnapshot,restoreSnapshot} from './planner';
 import {accent,filled} from './preferences';
 import React, {useContext, useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, Linking, Alert, AppState, BackHandler, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {ActivityIndicator, Linking, Alert, AppState, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {Card, colors, fonts} from './shared';
 import {useAlbums} from './Covers';
@@ -300,7 +301,7 @@ function RecipientForm({list,initial,close,fixed}:FormProps) {
         press={submit}/>
     </View>
     {confirming&&change&&<Modal transparent animationType="fade" onRequestClose={()=>confirm(false)}>
-      <View style={s.scrim}>
+      <EdgeBack style={s.scrim} back={()=>confirm(false)}>
         <View accessibilityViewIsModal style={s.dialog}>
           <ScrollView contentContainerStyle={{gap:10}} keyboardShouldPersistTaps="handled">
             <Text accessibilityRole="header" style={s.sub}>{change.after?'Update':'Clear'} shared address?</Text>
@@ -319,7 +320,7 @@ function RecipientForm({list,initial,close,fixed}:FormProps) {
             <Button text={change.after?'Update address':'Clear address'} primary press={commit}/>
           </View>
         </View>
-      </View>
+      </EdgeBack>
     </Modal>}
   </View>;
 }
@@ -440,7 +441,7 @@ function ReminderDialog(){
     snooze(membership.id,stamp,+value);
   };
   return <Modal transparent animationType="fade" onRequestClose={close}>
-    <View style={s.scrim}><View style={s.dialog}>
+    <EdgeBack back={close} style={s.scrim}><View style={s.dialog}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:10}}>
         <Text style={s.sub}>{row.done?'Marked sent':notice.action==='later'?'Remind me later':'Send a card'}</Text>
         <Text style={s.text}>{entry.person.name} · {membership.list}</Text>
@@ -464,7 +465,7 @@ function ReminderDialog(){
           </>}
       </ScrollView>
       <Button text={row.done?'Done':'Cancel'} press={close}/>
-    </View></View>
+    </View></EdgeBack>
   </Modal>;
 }
 
@@ -507,10 +508,7 @@ export function Sending({back}:{back:()=>void}) {
   const close=()=>{setForm(null);setRemove('');show(false);type('');setFirstDate('');};
   const go=(destination:string)=>{close();select(destination);};
   const previous=()=>form!==null||creating||remove?close():list?go(''):back();
-  useEffect(()=>{
-    const handler = BackHandler.addEventListener('hardwareBackPress',()=>{previous();return true;});
-    return ()=>handler.remove();
-  });
+  useEdgeBack(previous);
   return <KeyboardAvoidingView style={s.fill} behavior={Platform.OS==='ios'?'padding':undefined}>
     <ScrollView key={list+'|'+form} contentContainerStyle={s.container} keyboardShouldPersistTaps="handled">
       <View style={s.row}>

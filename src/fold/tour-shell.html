@@ -53,7 +53,8 @@ function example(done){
   document.getElementById('prev').onclick=()=>move(-1);
   document.getElementById('next').onclick=()=>move(1);
   document.getElementById('close').onclick=()=>card.close();
-  card.onclose=done;
+  card.returnValue='';
+  card.onclose=()=>done(card.returnValue==='back');
   card.showModal();
   pages.scrollLeft=0;
 }
@@ -64,7 +65,12 @@ function openAccount(action='account'){
   if(window.ReactNativeWebView) window.ReactNativeWebView.postMessage(action);
   else window.parent.postMessage('foldkeep:'+action,'*');
 }
+window.foldKeepBack=()=>{
+  if(card.open)card.close('back');
+  else if(document.querySelector('#fkOnboarding .obTop [data-ob="back"]'))window.Onboarding.back();
+};
 window.Onboarding.start({
+  onStep:step=>window.ReactNativeWebView?.postMessage(step==='welcome'?'root':'nested'),
   variant:'__VARIANT__', preview:example, skip:()=>openAccount('login'), openAccount
 });
 requestAnimationFrame(()=>{

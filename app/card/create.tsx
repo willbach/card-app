@@ -1,3 +1,5 @@
+import {useAndroidBack} from '../../src/fold/useAndroidBack';
+import {confirmBack} from '../../src/fold/confirmBack';
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TextInput, Pressable, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -29,6 +31,9 @@ export default function CreateCardScreen() {
   const [images, setImages] = useState<CapturedImage[]>([]);
   const [selectedTags, setSelectedTags] = useState<Tag[]>([]);
   const [saving, setSaving] = useState(false);
+  const leave=()=>router.canGoBack()?router.back():router.replace('/collection');
+  const interceptBack=()=>saving||confirmBack(!!(title||occasion||senderName||receivedDate||images.length||selectedTags.length),leave);
+  useAndroidBack(interceptBack);
 
   const handlePickFromGallery = async () => {
     try {
@@ -131,7 +136,7 @@ export default function CreateCardScreen() {
       <PageContainer>
         {/* Header */}
         <View style={styles.header}>
-          <Pressable onPress={() => router.back()} hitSlop={8}>
+          <Pressable onPress={() => {if(!interceptBack())leave();}} hitSlop={8}>
             <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
           </Pressable>
           <Text style={styles.headerTitle}>New Card</Text>

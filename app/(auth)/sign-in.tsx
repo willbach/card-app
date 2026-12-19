@@ -1,3 +1,4 @@
+import {useAndroidBack} from '../../src/fold/useAndroidBack';
 import type {FinalStep} from '../../src/fold/tourMessage';
 import Onboarding from '../../src/fold/Onboarding';
 import React, { useState, useCallback } from 'react';
@@ -75,10 +76,10 @@ function AuthButton({ title, onPress, icon, disabled, variant = 'secondary' }: A
 }
 
 export default function SignInScreen() {
-  return <Onboarding account={(final,replay)=><AccountScreen final={final} replay={replay}/>}/>;
+  return <Onboarding account={(final,replay,previous)=><AccountScreen final={final} replay={replay} previous={previous}/>}/>;
 }
 
-function AccountScreen({final,replay}:{final?:FinalStep;replay?:()=>void}) {
+function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>void;previous?:()=>void}) {
   const create=!!final;
   const router = useRouter();
   const clerk = useClerk();
@@ -96,6 +97,25 @@ function AccountScreen({final,replay}:{final?:FinalStep;replay?:()=>void}) {
   const [showEmailInput, setShowEmailInput] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useAndroidBack(()=>{
+    if(isLoading)return true;
+    if(showEmailInput){
+      setError(null);
+      setCode('');
+      setPassword('');
+      if(verifying)setVerifying(false);
+      else if(usePassword)setUsePassword(false);
+      else {
+        setShowEmailInput(false);
+        setMode(create?'register':'login');
+      }
+      return true;
+    }
+    if(!previous)return false;
+    previous();
+    return true;
+  });
 
   const handleAppleSignIn = useCallback(async () => {
     setIsLoading(true);

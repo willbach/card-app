@@ -1,3 +1,5 @@
+import {confirmBack} from './confirmBack';
+import {useEdgeBack} from './EdgeBack';
 import {CardPhoto} from './CardPhoto';
 import {randomUUID} from 'expo-crypto';
 import {useBook,SaveStrip} from './Drafts';
@@ -9,7 +11,6 @@ import {
   ActivityIndicator,
   Alert,
   Modal,
-  BackHandler,
   ImageSourcePropType,
   Keyboard,
   KeyboardAvoidingView,
@@ -388,6 +389,7 @@ export default function Scanner({
     if (lock.current) return;
     if(checking){check(false);return;}
     if(discard){setDiscard(null);return;}
+    if(removing!==null){setRemoving(null);return;}
     if(live){rejectPhoto();return;}
     if(pending){rejectPhoto();return;}
     if(deleting){cancelReplacement();return;}
@@ -403,7 +405,12 @@ export default function Scanner({
       return;
     }
     if(stage==='review') {
-      if(existing){onClose();return;}
+      if(existing){
+        const changed=faces.length!==existing.images.length ||
+          faces.some((face,i)=>face.original!==existing.images[i]||!!face.edit||!!face.turns);
+        if(!confirmBack(changed,onClose))onClose();
+        return;
+      }
       Keyboard.dismiss();
       setRemoving(null);
       reviewBatch.current=batch;
@@ -424,14 +431,7 @@ export default function Scanner({
     }
     onClose();
   }
-  useEffect(() => {
-    if(suspended)return;
-    const listener = BackHandler.addEventListener('hardwareBackPress', () => {
-      back();
-      return true;
-    });
-    return () => listener.remove();
-  });
+  useEdgeBack(()=>{if(!busy&&!pausing&&!suspended)back();});
   function review() {
     setIndex(0);
     setOriginals(null);

@@ -1,3 +1,4 @@
+import {EdgeBack} from './EdgeBack';
 import {photoRatio} from './CardPhoto';
 import { person } from './senders';
 import { preferences,accent,filled } from './preferences';
@@ -5,7 +6,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
-  BackHandler,
   Easing,
   GestureResponderEvent,
   PanResponder,
@@ -230,16 +230,7 @@ export default function Viewer({
   useEffect(() => {
     rotate(landscape&&!single);
   }, [landscape]);
-  useEffect(() => {
-    if(suspended)return;
-    const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (zoom) setZoom(null);
-      else if (wide) rotate(false);
-      else onClose();
-      return true;
-    });
-    return () => back.remove();
-  }, [!!zoom, wide, page, onClose,suspended]);
+  const previous=()=>zoom ? setZoom(null) : wide ? rotate(false) : onClose();
   const start = useRef({
     index: 0,
     zoom: null as Zoom | null,
@@ -317,12 +308,12 @@ export default function Viewer({
   const caption=multiple ? spread ? 'Pages '+(visible[0]+1)+'–'+(visible[1]+1)+' of '+(last+1) :
     labels[page]+' · '+(page+1)+' of '+(last+1) : spread ? (wide?'Tap a page to zoom':'Inside') : labels[page];
   return (
-    <View style={[s.wrap,suspended&&{display:'none'}]}>
+    <EdgeBack enabled={!suspended} back={previous} style={[s.wrap,suspended&&{display:'none'}]}>
       <View style={s.row}>
         <Btn
           name={zoom || wide ? 'close' : 'chevron-back'}
           label={zoom ? 'Close zoom' : wide ? 'Exit full screen' : 'Back'}
-          press={() => (zoom ? setZoom(null) : wide ? rotate(false) : onClose())}
+          press={previous}
         />
         <View style={s.title}>
           <Text
@@ -499,7 +490,7 @@ export default function Viewer({
           )}
         </>
       )}
-    </View>
+    </EdgeBack>
   );
 }
 const s = StyleSheet.create({

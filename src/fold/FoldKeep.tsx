@@ -1,8 +1,9 @@
+import {EdgeBack} from './EdgeBack';
 import {CardPhoto,fittedPhoto} from './CardPhoto';
 import {DraftProvider,DraftShelf,CloudLibrary} from './Drafts';
 import {accent as color, usePreferences} from './preferences';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, BackHandler, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image, type ImageSource } from 'expo-image';
 import { useFonts } from 'expo-font';
@@ -161,7 +162,7 @@ export default function FoldKeep({ start = "home",scope, sample }: { start?: "ho
   usePreferences();
   const [loaded,error] = useFonts({...fontFiles,...Ionicons.font});
   return <SafeAreaView style={s.safe}>
-    {!loaded && !error ? <ActivityIndicator color={color()} style={{flex:1}} /> : sample ? <Collection demoTab={sample} exit={()=>router.replace('/(auth)/sign-in')}/> :
+    {!loaded && !error ? <ActivityIndicator color={color()} style={{flex:1}} /> : sample ? <Collection demoTab={sample} exit={()=>router.canGoBack()?router.back():router.replace('/(auth)/sign-in')}/> :
       <Collection key={scope} scope={scope} start={start}/>}
   </SafeAreaView>;
 }
@@ -240,21 +241,9 @@ function Collection({start="home",scope="preview",demoTab,exit}:{scope?:string;s
       ? old.map(item => item.id === c.id ? c : item)
       : [c,...old]);
   };
-  useEffect(()=>{
-    if(preview||scanId)return;
-    if (!editing && (viewing || (name==='home'&&!exit) || name==='scan' || name==='sending')) return;
-    if (viewing && !returnViewer) return;
-    const handler = BackHandler.addEventListener('hardwareBackPress',()=>{
-      if(editing)closeEditor();
-      else if ((name==='people'||name==='albums') && data) setScreen({name});
-      else if(name==='home'&&exit)exit(false);
-      else if(name==='thanksDraft')setScreen({name:'thanks',data:typeof data==='object'&&cards.find(c=>c.id===data.id)?.thanked?'sent':undefined});
-      else if(name==='draft') setScreen({name:'details',data});
-      else setScreen({name:'home'});
-      return true;
-    });
-    return ()=>handler.remove();
-  },[name,data,viewing,editing,returnViewer,scanId,preview,exit,cards]);
+  const showViewer=!!viewedCard&&!returnViewer;
+  const showEditor=!!editing&&!showViewer&&!scanCard;
+  const showBase=!showViewer&&!editing&&!scanCard;
   const active = name==='people'||name==='cards'||name==='albums'?name:'home';
   return <DraftProvider scope={demoTab?'preview':scope}><PersonPhotoProvider><PlannerProvider scope={scope} demo={!!demoTab}><CoverProvider renamed={(id,name)=>setCards(old=>old.map(card=>
         !card.sent&&card.recipientChildId===id?{...card,recipient:name}:card))} add={name=>setAlbums(old=>old.includes(name)?old:[...old,name])}>
@@ -265,7 +254,9 @@ function Collection({start="home",scope="preview",demoTab,exit}:{scope?:string;s
         accessibilityRole="button" accessibilityLabel="Exit demo" onPress={()=>exit(false)}>
         <Text style={s.label}>Demo collection</Text><Text style={[s.label,{color:color()}]}>Exit demo ×</Text>
       </Pressable>}
-      <View style={[s.container,name==='scan'&&{maxWidth:960},(!!viewing||!!editing||!!scanCard)&&{display:'none'}]}>
+      <EdgeBack enabled={showBase&&(name!=='home'||!!exit)}
+        back={()=>name==='home'?exit?.(false):route('home')}
+        style={[s.container,name==='scan'&&{maxWidth:960},!showBase&&{display:'none'}]}>
         <View style={{flex:1}}>
           {name==='home' ? <Home cards={cards} route={route} shelf={!demoTab&&<DraftShelf
             resume={(id,album)=>{setDraftId(id);setScreen({name:'scan',data:album});}}/>}/> :
@@ -281,11 +272,11 @@ function Collection({start="home",scope="preview",demoTab,exit}:{scope?:string;s
           <Text accessibilityLiveRegion="polite" style={[s.label,{color:'white',textAlign:'center'}]}>{toast}</Text>
         </View>}
         {name!=='scan' && <Tabs current={active} route={route}/>}
-      </View>
-      {editing && <View style={[s.container,((!!viewing&&!returnViewer)||!!scanCard)&&{display:'none'}]}>
+      </EdgeBack>
+      {editing && <EdgeBack enabled={showEditor} style={[s.container,!showEditor&&{display:'none'}]}>
         <Sections name="details" data={editing} cards={cards} route={route} update={update} />
-      </View>}
-      {viewedCard && !returnViewer && <Viewer key={viewedCard.id+':'+viewedCard.images.length} card={viewedCard}
+      </EdgeBack>}
+      {showViewer && <Viewer key={viewedCard.id+':'+viewedCard.images.length} card={viewedCard}
         suspended={!!scanCard}
         onScans={()=>setScanId(viewedCard.id)}
         onEdit={()=>{
@@ -294,9 +285,9 @@ function Collection({start="home",scope="preview",demoTab,exit}:{scope?:string;s
           setReturnViewer(true);
         }}
         onClose={()=>setViewing(null)} />}
-      {scanCard&&<View style={[s.container,{maxWidth:960}]}>
+      {scanCard&&<EdgeBack style={[s.container,{maxWidth:960}]}>
         <Scanner cards={cards} route={route} existing={scanCard} onClose={()=>setScanId(null)} onSave={update}/>
-      </View>}
+      </EdgeBack>}
       </>}
       </AlbumNames.Provider></CoverProvider></PlannerProvider></PersonPhotoProvider></DraftProvider>;
 }

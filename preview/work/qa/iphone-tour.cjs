@@ -14,6 +14,7 @@ const assert=require('node:assert/strict');
       await page.setContent('<script>window.onmessage=e=>window.last=e.data</script><iframe sandbox="allow-scripts" style="border:0;position:fixed;inset:0;width:100%;height:100%"></iframe>');
       await page.locator('iframe').evaluate((el,html)=>{el.srcdoc=html},documentTemplate().replace('__VARIANT__',v));
       const frame=page.frameLocator('iframe'), root=frame.locator('#fkOnboarding');
+      const swipeBack=()=>root.evaluate(()=>window.foldKeepBack());
       const click=key=>frame.locator('[data-ob="'+key+'"]').last().click();
       const step=async expected=>{
         assert.equal(await root.getAttribute('data-step'),expected);
@@ -28,7 +29,23 @@ const assert=require('node:assert/strict');
       };
       await step('welcome');
       await page.waitForFunction(()=>window.last==='foldkeep:shown');
+      await click('skip');
+      await page.waitForFunction(()=>window.last==='foldkeep:login');
+      await swipeBack();
+      await step('welcome');
       assert(await frame.locator('.welcomeArt').evaluate(el=>el.offsetHeight>100));
+      await root.evaluate(()=>{
+        window.ReactNativeWebView={postMessage:data=>{
+          if(data==='root'||data==='nested')window.backState=data;
+          else window.parent.postMessage('foldkeep:'+data,'*');
+        }};
+      });
+      await click('next');
+      await step('intro0');
+      assert.equal(await root.evaluate(()=>window.backState),'nested');
+      await swipeBack();
+      await step('welcome');
+      assert.equal(await root.evaluate(()=>window.backState),'root');
       await click('next');
       await step('intro0');
       assert.match(await root.innerText(),/Less clutter.\s+All the memories/i);
@@ -49,7 +66,8 @@ const assert=require('node:assert/strict');
       assert.equal(await root.locator('h2').innerText(),'What brings you here?');
       assert.doesNotMatch(await root.innerText(),/question [12] of 2/i);
       assert.match(await root.innerText(),/Test & Co/);
-      await click('back');
+      await swipeBack();
+      await step('name');
       assert.equal((await input.inputValue()).trim(),'Test & Co');
       await click('next');
       if(choice!=='none')await click('motivations/'+choice);
@@ -57,7 +75,12 @@ const assert=require('node:assert/strict');
       await step('whose');
       assert.equal(await root.locator('h2').innerText(),'Whose cards will you keep?');
       assert.doesNotMatch(await root.innerText(),/question [12] of 2/i);
-      await click('recipients/family');
+      const answers=root.locator('.obPick');
+      assert.deepEqual((await answers.allInnerTexts()).map(label=>label.trim()),['My own','My children’s']);
+      await click('recipients/me');
+      if(choice!=='none')await click('recipients/children');
+      assert.equal(await root.locator('.obPick[aria-pressed=true]').count(),choice==='none'?1:2);
+      assert.equal(await answers.count(),2);
       await click('next');
       await step('albums');
       assert.match(await root.innerText(),/Which albums would you like/i);
@@ -86,12 +109,19 @@ const assert=require('node:assert/strict');
         else {
           await click('sample');
           await frame.locator('#next').click();
-          await frame.locator('#close').click();
-          await frame.locator('[data-step]:not([data-step=example])').waitFor();
+          if(choice==='sending'){
+            await swipeBack();
+            await root.waitFor({state:'visible'});
+            await step('example');
+            await click('next');
+          }else{
+            await frame.locator('#close').click();
+            await frame.locator('[data-step]:not([data-step=example])').waitFor();
+          }
         }
       }else{
         await step('trial');
-        await click('back');
+        await swipeBack();
         await step('albums');
         await click('next');
         await step('trial');
@@ -100,6 +130,13 @@ const assert=require('node:assert/strict');
       await step('privacy');
       await click('next');
       await page.waitForFunction(()=>window.last==='foldkeep:account:10:#9e5259');
+      // Native Back hides the account form and reveals this same document.
+      await step('privacy');
+      await swipeBack();
+      await step(v==='A'?'example':'trial');
+      await swipeBack();
+      await step('albums');
+      assert.equal(await frame.locator('.obBook[aria-pressed=true]').count(),choice==='sending'?2:0);
       assert.deepEqual(errors,[]);
       console.log(v,choice,'passed');
     }

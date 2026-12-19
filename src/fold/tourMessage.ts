@@ -1,5 +1,5 @@
 export type FinalStep={count:number;color:string};
-export type TourProps={html:string;shown:()=>void;done:(final?:FinalStep)=>void};
+export type TourProps={html:string;hidden?:boolean;onRootBack?:()=>void;shown:()=>void;done:(final?:FinalStep)=>void};
 
 export function receiveTourMessage(data:string,{shown,done}:TourProps){
   if(data==='shown')return shown();

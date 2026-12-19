@@ -159,7 +159,8 @@ function mount(options,initial='welcome'){
  }
  let current=initial,history=[],nameEdited=false,changedKids=false,trialPassed=false,sampleSeen=false
  const why=[['clutter','Make space at home'],['handwriting','Keep their handwriting'],['moving','Take memories on a move'],['children','Save my children’s cards'],['grief','Remember someone I miss'],['sending','Stay in touch with people'],['love','I just love cards']]
- const whose=[['me','My own'],['children','My children’s'],['family','My family’s'],['other','Someone else’s'],['unsure','I’m not sure yet']]
+ const whose=[['me','My own'],['children','My children’s']]
+ if(!options.openAccount)whose.push(['family','My family’s'],['other','Someone else’s'],['unsure','I’m not sure yet'])
  const interests=[['birthdays','Birthday cards'],['christmas','Christmas cards'],['thank','Thank-you notes']]
  const quantity=[['one','A few cards'],['some','A small stack'],['many','A box or more'],['none','I’m just looking']]
  const sources=[['friend','A friend or relative'],['social','Social media'],['whatsapp','WhatsApp'],['search','Search or an app store'],['other','Somewhere else']]
@@ -201,7 +202,7 @@ function mount(options,initial='welcome'){
   const order=steps()
   const target=order[order.indexOf(current)+1]||'ready'
   // The Expo app owns real credentials. Never open the simulated account page there.
-  if(target==='account' && options.openAccount)return finish(()=>options.openAccount('account:'+(order.indexOf(target)+1)+':'+palette[state.accent][1]))
+  if(target==='account' && options.openAccount)return options.openAccount('account:'+(order.indexOf(target)+1)+':'+palette[state.accent][1])
   go(target)
  }
  function back(){
@@ -265,7 +266,9 @@ function mount(options,initial='welcome'){
      : 'Choose any that feel like you, or just continue.')+list('motivations',why)
     break
    case 'whose':
-    body=question(2)+head('Whose cards will you keep?','Choose as many as you like.')+list('recipients',whose)+
+    body=question(2)+head('Whose cards will you keep?',options.openAccount?'Choose one or both.':'Choose as many as you like.')+list('recipients',whose)
+    if(options.openAccount)break
+    body+=
      pick('kids','Show child profiles',childrenEnabled,'Give each child a space in Albums.')+
      (childrenEnabled?'<div class="obGroup">'+children.map((name,i)=>'<label class="obInput">Child’s name · optional<div><input autocomplete="off" data-child="'+i+'" maxlength="36" placeholder="First name or nickname" value="'+esc(name)+'">'+(children.length>1?btn('remove/'+i,glyph('close'),'','aria-label="Remove child '+(i+1)+'"'):'')+'</div></label>').join('')+
      small('child',glyph('plus')+' Add another child')+note((cloud?'Names are saved with your cloud collection. ':'')+'You can add photos later in Albums.')+'</div>':'')+'<div class="obError" role="alert"></div>'
@@ -352,6 +355,7 @@ function mount(options,initial='welcome'){
    if(current==='trial')topRight=small('bypass','Not now')
    if(current==='privacy')footer=btn('next','Continue to your account')
   }
+  if(root.dataset.step!==current)options.onStep?.(current)
   root.dataset.step=current
   root.innerHTML='<div class="obSheet"><div class="obTop">'+topLeft+middle+topRight+'</div><div class="obPage" tabindex="-1">'+body+'</div><div class="obBottom">'+footer+'</div></div>'
   root.querySelector('.obPage').focus({preventScroll:true})
@@ -406,14 +410,14 @@ function mount(options,initial='welcome'){
   const action=button.dataset.ob,[key,value]=action.split('/')
   switch(key){
    case 'back':return back()
-   case 'skip':return finish(options.skip)
+   case 'skip':return options.openAccount?options.skip():finish(options.skip)
    case 'skipIntro':return go('founder')
    case 'guided':case 'explore':
     state.guide=key
     if(key==='explore'){state.batchInterest=false;state.firstName=get().firstName||''}
     return next()
    case 'next':
-    if(current==='whose'&&!validate())return
+    if(current==='whose'&&!options.openAccount&&!validate())return
     return next()
    case 'motivations':case 'recipients':case 'reminderInterests':case 'albums':{
     const arr=state[key]
@@ -446,11 +450,11 @@ function mount(options,initial='welcome'){
    case 'sample':
     if(!options.preview)return next()
     visible(false)
-    return options.preview(()=>{
+    return options.preview((backPressed)=>{
      if(!root.isConnected||!root.hidden)return
      visible(true)
      sampleSeen=true
-     next()
+     if(backPressed===true)render();else next()
     })
    case 'cancel':return finish(options.cancel)
    case 'bypass':case 'trial':

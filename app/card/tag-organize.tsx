@@ -1,3 +1,5 @@
+import {useAndroidBack} from '../../src/fold/useAndroidBack';
+import {confirmBack} from '../../src/fold/confirmBack';
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -27,6 +29,11 @@ export default function TagOrganizeScreen() {
   const [receivedDate, setReceivedDate] = useState<string | null>(null);
   const [selectedTags, setSelectedTags] = useState<Tag[]>([]);
   const [saving, setSaving] = useState(false);
+  const leave=()=>router.canGoBack()?router.back():router.replace('/collection');
+  const interceptBack=()=>saving||confirmBack(!!card && (occasion!==card.occasion || senderName!==(card.senderName??'') ||
+      receivedDate!==card.receivedDate || selectedTags.length!==card.tags.length ||
+      selectedTags.some(tag=>!card.tags.some(original=>original.id===tag.id))),leave);
+  useAndroidBack(interceptBack);
 
   // Populate form when card loads
   useEffect(() => {
@@ -108,7 +115,7 @@ export default function TagOrganizeScreen() {
       <PageContainer>
         {/* Header */}
         <View style={styles.header}>
-          <Pressable onPress={() => router.back()} hitSlop={8}>
+          <Pressable onPress={() => {if(!interceptBack())leave();}} hitSlop={8}>
             <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
           </Pressable>
           <Text style={styles.headerTitle}>Tag & Organize</Text>

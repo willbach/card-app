@@ -9,10 +9,12 @@ import {useFonts} from 'expo-font';
 
 import {seenKey} from '../lib/onboardingExperiment';
 import {compareTours,tracking} from '../lib/tourTracking';
-type Stage='loading'|'choose'|'A'|'B'|'account'|'returning';
+type Stage='loading'|'choose'|'A'|'B'|'returning';
 
-export default function Onboarding({account}:{account:(final:FinalStep|undefined,replay?:()=>void)=>React.ReactNode}){
-  const [final,setFinal]=useState<FinalStep>();
+export default function Onboarding({account}:{account:(final:FinalStep|undefined,replay?:()=>void,previous?:()=>void)=>React.ReactNode}){
+  // Keep the walkthrough mounted behind the account form so Back restores
+  // the exact step and answers. Only the account form handles Back while open.
+  const [form,setForm]=useState<{final?:FinalStep}|null>(null);
   const [stage,setStage]=useState<Stage>(compareTours?'choose':'loading');
   useEffect(()=>{
     if(compareTours)return;
@@ -22,21 +24,22 @@ export default function Onboarding({account}:{account:(final:FinalStep|undefined
     return ()=>{active=false;};
   },[]);
   function finish(step?:FinalStep){
-    setFinal(step);
+    setForm({final:step});
     if(!compareTours){
       void AsyncStorage.setItem(seenKey,'1').catch(()=>{});
       void tracking.sync(true);
     }
-    setStage(step?'account':'returning');
   }
-  if(stage==='account'||stage==='returning'){
-    return <>{account(final,compareTours?()=>setStage('choose'):undefined)}</>;
-  }
-  return <SafeAreaView style={s.page}>
-    {stage==='loading'?<ActivityIndicator color="#B25056" style={{flex:1}}/>:
-      stage==='choose'?<Chooser choose={setStage}/>:
-      <TourFrame shown={()=>void tracking.sync(true)} html={require('./tour.generated.json').html.replace('__VARIANT__',stage)} done={finish}/>}
-  </SafeAreaView>;
+  if(stage==='returning')return <>{account(undefined)}</>;
+  const replay=compareTours?()=>{setForm(null);setStage('choose');}:undefined;
+  return <>
+    <SafeAreaView style={[s.page,!!form&&{display:'none'}]}>
+      {stage==='loading'?<ActivityIndicator color="#B25056" style={{flex:1}}/>:
+        stage==='choose'?<Chooser choose={setStage}/>:
+        <TourFrame hidden={!!form} onRootBack={replay} shown={()=>void tracking.sync(true)} html={require('./tour.generated.json').html.replace('__VARIANT__',stage)} done={finish}/>}
+    </SafeAreaView>
+    {form&&account(form.final,replay,()=>setForm(null))}
+  </>;
 }
 
 function Chooser({choose}:{choose:(variant:'A'|'B')=>void}){

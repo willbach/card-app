@@ -20,3 +20,12 @@ For a development copy, set `EXPO_PUBLIC_COMPARE_TOURS=1` when bundling the app.
 Check that Get started opens “Less clutter. All the memories.” Next opens the founder’s note. Check the progress dots from welcome to account creation. Back moves the active dot back one step. Enter a first name or nickname, answer the two questions and continue to album selection. Test Continue with and without selected albums. A should open the example card. B should open the trial offer. In B, tap Back to return to album selection. Continue past privacy. Both paths should end on the real account screen. Select Test another onboarding before signing in to switch versions. The Sign in shortcut on the welcome page opens existing account login. A new installation assigns A or B with equal probability. It keeps the same version on restart and remembers reaching the account step. Manual walkthroughs do not send experiment events.
 
 Run `node preview/work/qa/iphone-tour.cjs` with playwright-core and its matching WebKit installed. This checks the walkthrough and its handoff to the app. Check actual sign-up and sign-in on the phone.
+
+## Android Back and iPhone edge swipe
+
+- On Android, test the system Back button and the system Back gesture. On iPhone, swipe right from the left edge.
+- Go back from both walkthroughs. Close the sample card and check that the example step stays open. Check that the selected albums and name survive going back.
+- On Android, dismiss the keyboard, then go back from verification to email entry, sign-in choices and the prior walkthrough step. Exit the sample collection and check that the original form is still there.
+- Open a card from an album. Zoom in and go back to the card, then the album and the album list. Back from search clears the query first.
+- Go back from a child picker, cover editor, sending list and settings. Check that a confirmation closes before its parent. On Android, try Keep editing before discarding a changed cover.
+- Check that Back cancels a photo removal and preserves an unsaved scan at the discard prompt. On Android, Back from the main Home screen should follow normal system navigation.

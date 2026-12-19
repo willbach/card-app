@@ -1,3 +1,5 @@
+import {confirmBack} from './confirmBack';
+import {useEdgeBack} from './EdgeBack';
 import {useAdminTools,testRoute} from './AdminTools';
 import {useAuthContext} from '../context/AuthContext';
 import {deleteAccount} from '../lib/api';
@@ -60,6 +62,7 @@ function Favorite({ card, update }: { card: Card; update: Props['update'] }) {
 }
 
 function Bar({ title, back, right }: { title: string; back: () => void; right?: React.ReactNode }) {
+  useEdgeBack(back);
   return <View style={[s.line, { marginHorizontal: -10, marginBottom: 8 }]}>
     <Tool icon="chevron-back" label="Back" press={back} />
     <Text style={[s.sub, s.center, s.fill]}>{title}</Text>
@@ -139,6 +142,7 @@ function Gallery({ data, cards, route, update }: Props) {
   const {label}=useAlbums();
   const [filter, setFilter] = useState(data === 'sent' ? 1 : 0);
   const [query, search] = useState('');
+  useEdgeBack(()=>query?search(''):route('home'));
   if(!cards.length)return <FirstVisit route={route}/>;
   const hits = cards.filter(c => (filter === 2 ? c.favorite : c.sent === (filter === 1)) &&
     [...senderNames(c),person(c),c.recipient,c.title,...memberships(c).map(label),c.date,c.gift,c.occasion,c.event,c.relationship,...(c.tags??[]),c.memory,(!memberships(c).length?'Other':'')].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
@@ -429,6 +433,11 @@ function Summary({ card, route }: { card: Card; route: Props['route'] }) {
 
 function Details({ data, cards, route, update }: Props) {
   const [draftCard, set] = useState<Card>(() => cards.find(c => c.id === data?.id) ?? cards[0]);
+  const original=React.useRef(draftCard);
+  const previousScreen=()=>{
+    const leave=()=>route('back');
+    if(!confirmBack(draftCard!==original.current,leave))leave();
+  };
   // Scan replacements commit separately. Keep unsaved metadata, but never
   // overwrite a newly saved photo with a stale copy from this form.
   const current=cards.find(c=>c.id===draftCard.id)??draftCard;
@@ -446,7 +455,7 @@ function Details({ data, cards, route, update }: Props) {
     else route('back');
   };
   return <>
-    <Bar title="Card details" back={() => route('back')} />
+    <Bar title="Card details" back={previousScreen} />
     <Summary card={card} route={route} />
     <Action label="Edit scans" secondary press={()=>route('scans',card)}/>
     <Organize cards={cards} card={card} onChange={set} />
