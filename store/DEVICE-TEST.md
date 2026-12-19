@@ -15,8 +15,8 @@ Record the device, OS, commit and result for each step. Keep the distribution bu
 
 ## Compare onboarding before sign-in
 
-For a development copy, set `EXPO_PUBLIC_COMPARE_TOURS=1` when bundling the app. Leave this unset in production. The comparison screen appears when signed out. A skips the trial offer. B displays a simulated trial offer after the example card. No purchase takes place. The answers are temporary and do not change an account.
+For a development copy, set `EXPO_PUBLIC_COMPARE_TOURS=1` when bundling the app. Leave this unset in production. The comparison screen appears when signed out. A skips the trial offer. B skips the example card and displays a simulated trial offer after album selection. No purchase takes place. The answers are temporary and do not change an account.
 
-Check that Get started leads directly to the founder’s note. Enter a nickname, answer the two questions and continue to album selection. Check that Continue opens the example card with or without selected albums. Continue past privacy. Both paths should end on the real account screen. Select Test another onboarding before signing in to switch versions. The Sign in shortcut on the welcome page opens existing account login. A normal installation shows A on first use and remembers reaching the account step.
+Check that Get started leads directly to the founder’s note. Enter a nickname, answer the two questions and continue to album selection. Test Continue with and without selected albums. A should open the example card. B should open the trial offer. In B, tap Back to return to album selection. Continue past privacy. Both paths should end on the real account screen. Select Test another onboarding before signing in to switch versions. The Sign in shortcut on the welcome page opens existing account login. A normal installation shows A on first use and remembers reaching the account step.
 
 Run `node preview/work/qa/iphone-tour.cjs` with playwright-core and its matching WebKit installed. This checks the walkthrough and its handoff to the app. Check actual sign-up and sign-in on the phone.

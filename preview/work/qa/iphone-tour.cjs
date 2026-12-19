@@ -68,15 +68,20 @@ const assert=require('node:assert/strict');
       assert.equal(await frame.locator('.obBook[aria-pressed=true]').count(),choice==='sending'?2:0);
       assert.equal(await next.innerText(),'Continue');
       await click('next');
-      await step('example');
-      if(choice==='none')await click('next');
-      else {
-        await click('sample');
-        await frame.locator('#next').click();
-        await frame.locator('#close').click();
-        await frame.locator('[data-step]:not([data-step=example])').waitFor();
-      }
-      if(v==='B'){
+      if(v==='A'){
+        await step('example');
+        if(choice==='none')await click('next');
+        else {
+          await click('sample');
+          await frame.locator('#next').click();
+          await frame.locator('#close').click();
+          await frame.locator('[data-step]:not([data-step=example])').waitFor();
+        }
+      }else{
+        await step('trial');
+        await click('back');
+        await step('albums');
+        await click('next');
         await step('trial');
         await click(choice==='sending'?'trial':'bypass');
       }

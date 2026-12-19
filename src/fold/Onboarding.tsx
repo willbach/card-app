@@ -43,7 +43,7 @@ function Chooser({choose}:{choose:(variant:'A'|'B')=>void}){
       <Pressable key={v} accessibilityRole="button" onPress={()=>choose(v)}
         style={({pressed})=>[s.button,{opacity:pressed?0.8:1}]}>
         <Text style={s.buttonTitle}>Onboarding {v}</Text>
-        <Text style={s.caption}>{v==='A'?'No paywall':'Paywall after the example card'}</Text>
+        <Text style={s.caption}>{v==='A'?'No paywall':'Paywall after album selection'}</Text>
       </Pressable>)}
     <Text style={s.copy}>Both end with real account creation or sign-in. No payment or trial will start.</Text>
   </View>;
