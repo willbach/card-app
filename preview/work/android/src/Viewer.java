@@ -76,7 +76,45 @@ public final class Viewer extends Activity {
    if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
    web.addJavascriptInterface(new CalendarDraft(), "FoldCalendar");
    drafts=new DraftTransport(web);web.addJavascriptInterface(drafts,"FoldDrafts");
+   web.addJavascriptInterface(new PreviewPreferences(), "FoldPreferences");
+   web.addJavascriptInterface(new AccountBrowser(), "FoldAccountBrowser");
    web.loadUrl(PAGE);
+ }
+ // Only a fixed-origin link is accepted. Browser credentials never enter the WebView.
+ public final class AccountBrowser {
+   @JavascriptInterface public String version(){
+     try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
+     catch(android.content.pm.PackageManager.NameNotFoundException e){return "";}
+   }
+   @JavascriptInterface public void open(String challenge){
+     if(challenge==null||!challenge.matches("[a-f0-9]{64}"))return;
+     runOnUiThread(()->{
+       if(isDestroyed()||isFinishing()||!hasWindowFocus()||!PAGE.equals(web.getUrl()))return;
+       Uri url=Uri.parse("https://card-keeper.justinetien.com/api/me/link#"+challenge);
+       Intent signIn=new Intent(Intent.ACTION_VIEW,url).addCategory(Intent.CATEGORY_BROWSABLE);
+       try{ startActivity(signIn); }
+       catch(ActivityNotFoundException|SecurityException e){
+         Toast.makeText(Viewer.this,"Unable to open the browser.",Toast.LENGTH_SHORT).show();
+       }
+     });
+   }
+ }
+ // Fixed preference schema. No document text, names or media on disk.
+ public final class PreviewPreferences {
+   private final SharedPreferences store=getSharedPreferences("preview-setup",MODE_PRIVATE);
+   @JavascriptInterface public String read(){return store.getString("flags","{}");}
+   @JavascriptInterface public boolean write(String raw){
+     if(raw==null||raw.length()>1024)return false;
+     try{
+       org.json.JSONObject data=new org.json.JSONObject(raw),clean=new org.json.JSONObject();
+       for(String key:new String[]{"complete","trialPreview","reduceMotion","suggestions","childrenEnabled","discovery","pendingTrial"})
+         if(data.opt(key) instanceof Boolean)clean.put(key,data.getBoolean(key));
+       if(data.optString("variant").matches("B|C"))clean.put("variant",data.getString("variant"));
+       if(data.optString("accent").matches("rose|sage|espresso"))clean.put("accent",data.getString("accent"));
+       store.edit().putString("flags",clean.toString()).apply();
+       return true;
+     }catch(org.json.JSONException e){return false;}
+   }
  }
  // No access to calendar data. The user must confirm the proposed event in
  // their calendar app. Only the trusted, bundled single-page viewer can ask.
@@ -108,7 +146,7 @@ public final class Viewer extends Activity {
  }
  @Override public void onBackPressed(){back();}
  private void back(){
-   web.evaluateJavascript("(()=>{if(typeof route!=='function')return false;const keep=document.querySelector('.forgetScan[open] [data-do=cancel]');if(keep){keep.click();return true}if(active==='home')return false;if(active==='viewer'){if(!zoom.hidden)closeZoom();else if(wide)turn(false);else $('homeBtn').click();return true}const cancel=document.querySelector('dialog[open] [data-address-cancel]');if(cancel){cancel.click();return true}const btn=document.querySelector('#panel [data-do=cancel],#panel [data-do=return],#panel .bar button:first-child');if(btn)btn.click();else route('home');return true})()",value->{if(!"true".equals(value))moveTaskToBack(true);});
+   web.evaluateJavascript("(()=>{if(window.Onboarding?.back?.())return true;if(typeof route!=='function')return false;const keep=document.querySelector('.forgetScan[open] [data-do=cancel]');if(keep){keep.click();return true}if(active==='home')return false;if(active==='viewer'){if(!zoom.hidden)closeZoom();else if(wide)turn(false);else $('homeBtn').click();return true}const cancel=document.querySelector('dialog[open] [data-address-cancel]');if(cancel){cancel.click();return true}const btn=document.querySelector('#panel [data-do=cancel],#panel [data-do=return],#panel .bar button:first-child');if(btn)btn.click();else route('home');return true})()",value->{if(!"true".equals(value))moveTaskToBack(true);});
  }
  @Override protected void onActivityResult(int request,int status,Intent data){
    super.onActivityResult(request,status,data);

@@ -4,6 +4,7 @@ let b=await chromium.launch({channel:'chrome'})
 try{
 for(const width of [320,390]){
  const p=await b.newPage({viewport:{width,height:width===320?568:844},hasTouch:true,deviceScaleFactor:2,isMobile:true})
+ await p.addInitScript(()=>localStorage.setItem('fold.keep.setup.1',JSON.stringify({complete:true,discovery:true,variant:'B',childrenEnabled:true})))
  const errors=[]
  p.on('pageerror',e=>{errors.push(e);console.error(e)})
  p.setDefaultTimeout(3300)

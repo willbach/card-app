@@ -1,3 +1,4 @@
+import {useAdminTools,testRoute} from './AdminTools';
 import {CardPhoto} from './CardPhoto';
 import ThankTracker,{NoteMode,NoteProgress,SentCheck} from './ThankTracker';
 import {activeNotes,individual,editNote,outstanding} from './senders';
@@ -157,6 +158,7 @@ function Gallery({ data, cards, route, update }: Props) {
 const byAlbumTitle=new Intl.Collator(undefined,{sensitivity:'base',numeric:true});
 
 function Albums({ data, cards, route, update }: Props) {
+  const admin=useAdminTools();
   const [creating,show]=useState<boolean|typeof inspiration[number]>(false);
   const [showChildren,choose]=useState(false);
   const {filter,childrenFor,label,childName,children,title}=useAlbums();
@@ -239,7 +241,7 @@ function Albums({ data, cards, route, update }: Props) {
           <View style={s.shadow}><Cover name={idea.name} design={idea}/></View>
         </Pressable>)}</View>
     </>}
-    {!cards.some(c=>c.sampleGroup)&&<Pressable onPress={()=>route('demo')} style={[s.button,s.line]} accessibilityRole="button" accessibilityLabel="View demo collection">
+    {admin&&!cards.some(c=>c.sampleGroup)&&<Pressable onPress={()=>route('demo')} style={[s.button,s.line]} accessibilityRole="button" accessibilityLabel="View demo collection">
       <Text style={[s.text,{color:accent()}]}>View demo collection</Text><Glyph icon="chevron-forward" size={16} color={accent()}/>
     </Pressable>}
   </>;
@@ -503,6 +505,7 @@ function Draft({ name, data, cards, route, update }: Props) {
 }
 
 function Settings({ route }: Props) {
+  const admin=useAdminTools();
   const book=useBook();
   const current = usePreferences();
   const change = updatePreferences;
@@ -522,10 +525,12 @@ function Settings({ route }: Props) {
     <Text style={s.group}>Privacy</Text>
     {toggle('Draft suggestions','suggestions')}
     <Text style={s.small}>Uses sample wording for new drafts. No messages are submitted to AI.</Text>
+    {admin&&<>
     <Text style={s.group}>Account previews</Text>
     {['Welcome','Membership'].map(label => <Pressable key={label} style={[s.line,s.row]} onPress={() => route(label.toLowerCase())}>
       <Text style={[s.fill,s.text]}>{label}</Text><Glyph icon="chevron-forward" />
     </Pressable>)}
+    </>}
     <Text style={[s.small,s.box]}>{book.cloud?'Cloud storage keeps scans, albums, child section names and thank-you drafts and statuses. Saved cards and albums load automatically. Later changes to card details and profile photos last for this session only.':'Preview · Drafts and photos stay in memory only and clear on reload.'}</Text>
   </>;
 }
@@ -561,7 +566,8 @@ const screens: Record<string, React.ComponentType<Props>> = {
 };
 
 export default function Sections(props: Props) {
-  const Screen = screens[props.name] ?? Gallery;
+  const admin=useAdminTools();
+  const Screen = !admin&&testRoute(props.name) ? Settings : screens[props.name] ?? Gallery;
   const key = props.name + ':' + (props.data?.id ?? props.data ?? '');
   return <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView key={key} contentContainerStyle={s.container} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">

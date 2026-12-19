@@ -11,6 +11,7 @@ const mf=await localPixel(hash(pub))
 try{
 const url=(await mf.ready).origin
 const p=await b.newPage({viewport:{width:390,height:844},hasTouch:true,deviceScaleFactor:2,isMobile:true})
+ await p.addInitScript(()=>localStorage.setItem('fold.keep.setup.1',JSON.stringify({complete:true,discovery:true,variant:'B',childrenEnabled:true})))
 const errors=[]
 let offline=false,dirty=0,photos=0,hold=false,pending,failOne=false
 p.on('pageerror',e=>{errors.push(e);console.error(e)})

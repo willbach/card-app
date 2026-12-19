@@ -4,6 +4,10 @@
 const state=()=>({children:[],albums:new Map(),active:'all'})
 const stores=[state(),state()]
 const current=()=>stores[+!!window.isDemo]
+window.hasChildren=()=>stores[0].children.some(Boolean)
+// Existing profiles remain available until the owner explicitly opts out.
+// Keeping the switch separate from metadata preserves assignments on edits.
+const enabled=()=>window.previewPreferences?.get()?.childrenEnabled??window.hasChildren()
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const clean=s=>s.trim().replace(/\s+/g,' ').normalize('NFC')
 const key=s=>clean(s).toLowerCase()
@@ -11,7 +15,14 @@ const metadata=(id,staged)=>staged?.get(id)||current().albums.get(id)||{name:id,
 const title=id=>metadata(id).name
 const names=(id,staged)=>metadata(id,staged).children.map(i=>current().children[i])
 const label=(id,staged)=>{
- const name=metadata(id,staged).name,linked=names(id,staged)
+ const name=metadata(id,staged).name
+ if(!enabled()){
+  // Different children can own albums with the same title.
+  const matches=[...new Map([...current().albums,...(staged||[])])].filter(([,a])=>key(a.name)===key(name))
+  const index=matches.findIndex(([album])=>album===id)
+  return index>0?name+' ('+(index+1)+')':name
+ }
+ const linked=names(id,staged)
  return linked.length?name+' · '+linked.join(' & '):name
 }
 const allocate=(title,albums)=>{
@@ -25,7 +36,7 @@ const existing=(album,albums,staged)=>albums.find(id=>{
  return key(album.name)===key(other.name)&&
   album.children.length===other.children.length&&album.children.every(child=>other.children.includes(child))
 })
-const filter=ids=>ids.filter(id=>{
+const filter=ids=>!enabled()?ids:ids.filter(id=>{
  const active=current().active,kids=metadata(id).children
  return active==='all'||(active==='none'?!kids.length:kids.some(i=>active.includes(i)))
 })
@@ -53,6 +64,7 @@ function deleteChild(index,ids){
  }
 }
 function addChild(done,editing,ids,{recipient=false}={}){
+ if(!enabled())return
  const state=current(),inputId='childName'
  const dialog=document.createElement('dialog')
  dialog.className='sharedAddress familyName'
@@ -102,6 +114,7 @@ function addChild(done,editing,ids,{recipient=false}={}){
 }
 const portrait=(i,name)=>'<span class="familyPortrait" aria-hidden="true">'+window.childAvatar(String(i),name)+'</span>'
 function badges(album){
+ if(!enabled())return ''
  const {children,active}=current()
  if(Array.isArray(active)&&active.length===1)return ''
  const ids=metadata(album).children
@@ -120,6 +133,7 @@ function badges(album){
   (ids.length>2?'<span class="albumBadge more">+'+(ids.length-2)+'</span>':'')+'</span>'
 }
 function filters(){
+ if(!enabled())return ''
  const {children,active}=current()
  const pill=(id,label)=>'<button data-family-filter="'+id+'" aria-pressed="'+(Array.isArray(active)?active.includes(id):id===active)+'">'+
   (typeof id==='number'?portrait(id,label):'')+'<span>'+esc(label)+'</span></button>'
@@ -129,6 +143,7 @@ function filters(){
   (Array.isArray(active)?'<button class="familyRename" data-family-rename><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20l5-1L21 7l-4-4L5 15z M14 6l4 4"/></svg>Edit child</button>':'')+'</section>'
 }
 function navigate(button,refresh,ids){
+ if(!enabled())return false
  const d=button.dataset,s=current()
  const select=value=>{s.active=value;refresh()}
  if('familyNew'in d)addChild(index=>select([index]))
@@ -161,6 +176,11 @@ function navigate(button,refresh,ids){
  return true
 }
 function picker(root,id,preselect=true){
+ root.hidden=!enabled()
+ if(root.hidden){
+  root.replaceChildren();root.onclick=null;root.refreshFamily=null
+  return name=>({name,children:id?[...metadata(id).children]:[]})
+ }
  const s=current()
  const selected=new Set(id?metadata(id).children:preselect&&Array.isArray(s.active)?s.active:[])
  function paint(){
@@ -253,5 +273,5 @@ style.textContent=`
 @media(max-width:350px){.fk .familyFilters{padding:7px 9px 10px}.fk .familyHead h3{font-size:18px}.fk .familyHead button{font-size:.81em}.fk .familyChips button{padding:5px 9px}}
 `
 document.head.append(style)
-window.FamilyAlbums={badges,metadata,title,names,label,allocate,existing,filter,put,addChild,filters,navigate,picker,current}
+window.FamilyAlbums={enabled,badges,metadata,title,names,label,allocate,existing,filter,put,addChild,filters,navigate,picker,current}
 })()

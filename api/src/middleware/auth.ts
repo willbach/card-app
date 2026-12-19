@@ -24,8 +24,9 @@ export const authMiddleware: MiddlewareHandler<{ Bindings: Env; Variables: Varia
     }
 
     c.set('userId', payload.sub);
-  } catch (error) {
-    console.error('Auth error:', error);
+    if (!payload.act && typeof payload.sid === 'string') c.set('sessionId', payload.sid);
+  } catch {
+    // Never log tokens or authentication error payloads.
     c.set('userId', null);
   }
 

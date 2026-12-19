@@ -9,10 +9,11 @@ let b=await chromium.launch({channel:'chrome'})
 const restored=path.resolve(__dirname,'../../card-app/api')
 process.chdir(require('node:fs').existsSync(restored)?restored:path.resolve(__dirname,'../../../api'))
 const {localPixel}=await import(require('node:url').pathToFileURL(path.resolve('tests/pixel-local.mjs')).href)
-const mf=await localPixel(hash(pub))
+const mf=await localPixel(hash(pub),0,{secret:crypto.randomBytes(32).toString('hex'),verify:async()=>Response.json({admin:true})})
 try{
 const url=(await mf.ready).origin
 const p=await b.newPage({viewport:{width:390,height:844},hasTouch:true,deviceScaleFactor:2,isMobile:true})
+ await p.addInitScript(()=>localStorage.setItem('fold.keep.setup.1',JSON.stringify({complete:true,discovery:true,variant:'B'})))
 const errors=[]
 let catalogWrites=0,offline=false,dirty=0,photos=0,hold=false,pending,failOne=false
 p.on('pageerror',e=>{errors.push(e);console.error(e)})
@@ -42,6 +43,7 @@ await p.exposeFunction('sendDraft',async(method,endpoint,chunks)=>{
 })
 await p.addInitScript(()=>{
  let verb,path,parts=[],result=[]
+ window.FoldAccountBrowser={open(){}}
  window.FoldDrafts={benchmarkAvailable:()=>true,available:()=>true,start:(i,m,e)=>{verb=m;path=e;parts=[];return true},append:(i,b)=>{parts.push(b);return true},send:i=>{sendDraft(verb,path,parts).then(([code,chunks])=>{result=chunks;window.foldResult(i,code)});return true},read:()=>result.shift()||''}
 })
 const tap=s=>p.locator(s).first().click(),act=n=>tap('[data-do='+n+']')
@@ -54,8 +56,9 @@ let missAck=false
 const db=await mf.getD1Database('DB'),bucket=await mf.getR2Bucket('DRAFTS')
 await db.prepare("INSERT INTO spread_access(owner) VALUES(?)").bind(hash(pub)).run()
 const count=async()=>await db.prepare('select count(*) n from spread_examples').first('n')
-offline=true;await p.goto(origin)
-await p.waitForFunction(()=>window.DraftCloud?.benchPending())
+await db.prepare("INSERT INTO pixel_links(device,expires,account_id,session_id) VALUES(?,?,?,?)").bind(hash(pub),Date.now()+300000,'testUser','testSession').run()
+await p.goto(origin)
+await p.waitForFunction(()=>window.DraftCloud?.benchEnabled())
 // Build a paper spread in memory. No account, captured cards or external fixtures.
 const jpeg=await p.evaluate(()=>{
  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')
@@ -69,10 +72,10 @@ await tap('#add');await act('start');await first();await act('both')
 await p.locator('[data-source=file]').setInputFiles({name:'spread.jpg',mimeType:'image/jpeg',buffer:Buffer.from(jpeg,'base64')})
 await p.locator('.foldFrame .slider').first().press('Shift+ArrowLeft');await act('splitPair')
 await p.waitForSelector('[data-do=usePair]');assert.equal(await count(),0)
-await act('usePair')
+offline=true;await act('usePair')
 await p.waitForFunction(()=>document.querySelector('[data-cloud-status]')?.innerText.includes('Test photo pending'))
 assert.equal(await count(),0)
-offline=false
+offline=false;await p.evaluate(()=>window.dispatchEvent(new Event('online')))
 await p.waitForFunction(()=>window.DraftCloud?.benchEnabled(),null,{timeout:16000})
 await p.waitForTimeout(1400)
 assert.equal(await count(),1)

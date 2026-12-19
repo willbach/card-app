@@ -1,6 +1,7 @@
 // Device-only, short-lived test material. No draft keys or generic download route.
 import {Hono} from 'hono';
 import {z} from 'zod';
+import {adminSession} from './pixelAccount';
 import type {Env,Variables} from '../types/env';
 
 const app = new Hono<{Bindings:Env;Variables:Variables}>();
@@ -66,6 +67,10 @@ async function status(env:Env,owner:string){
 }
 app.use('*',async (c,next)=>{
  if(c.env.ENVIRONMENT!=='pixel'||!await access(c.env,c.get('userId')!))return c.json({error:'Not enrolled'},403);
+ try{
+  // Legacy Android clears ordinary draft authorization on a global 403.
+  if(!await adminSession(c.env,c.get('userId')!))return c.json({error:'Not found'},404);
+ }catch{return c.json({error:'Verification unavailable'},503)}
  await next();
 });
 app.get('/',async c=>c.json(await status(c.env,c.get('userId')!)));

@@ -20,11 +20,14 @@ import {PersonPhotoProvider} from './PersonPhotos';
 import {CoverProvider} from './Covers';
 import {person,outstanding,thankRecord,type ThankRecord} from './senders';
 
+import {useAdminTools,testRoute} from './AdminTools';
+
 type Route = { name: string; data?: Card | string };
 type Navigate = (name: string, data?: Card | string) => void;
 
 function Welcome({size,route}:{size:number;route:Navigate}) {
   const accent=color();
+  const admin=useAdminTools();
   return <>
     <View style={[s.row,{height:size*.44,borderRadius:18,overflow:'hidden',backgroundColor:'#A54951'}]}>
       <Image source={images.icon} style={{position:'absolute',right:0,height:'100%',aspectRatio:1}}/>
@@ -48,9 +51,9 @@ function Welcome({size,route}:{size:number;route:Navigate}) {
       <Pressable style={[s.cta,{borderWidth:1,borderColor:accent}]} accessibilityLabel="Browse albums" accessibilityRole="button" onPress={()=>route('albums')}>
         <Ionicons name="albums-outline" size={21} color={accent}/><Text style={[s.label,{fontSize:16,color:accent}]}>Browse albums</Text>
       </Pressable>
-      <Pressable style={[s.cta,{minHeight:42}]} accessibilityLabel="View demo collection" accessibilityRole="button" onPress={()=>route('demo')}>
+      {admin&&<Pressable style={[s.cta,{minHeight:42}]} accessibilityLabel="View demo collection" accessibilityRole="button" onPress={()=>route('demo')}>
         <Text style={[s.label,{fontSize:14,color:accent}]}>View demo collection</Text><Ionicons name="chevron-forward" size={15} color={accent}/>
-      </Pressable>
+      </Pressable>}
     </View>
   </>;
 }
@@ -165,6 +168,7 @@ export default function FoldKeep({ signedIn = false,scope }: { signedIn?: boolea
 // Keep personal state and providers mounted while exploring a separate demo.
 // A scan from the demo always starts in the personal collection.
 function Collection({signedIn=false,scope="preview",demoTab,exit}:{scope?:string;signedIn?:boolean;demoTab?:string;exit?:(scan:boolean)=>void}) {
+  const admin=useAdminTools();
   const [preview,setPreview]=useState('');
   const [draftId,setDraftId]=useState<string>();
   const [toast,setToast]=useState('');
@@ -183,6 +187,12 @@ function Collection({signedIn=false,scope="preview",demoTab,exit}:{scope?:string
   const [editing,setEditing] = useState<Card | null>(null);
   const [returnViewer,setReturnViewer] = useState(false);
   const { name, data } = screen;
+  useEffect(()=>{
+    if(!admin){
+      setPreview('');
+      if(testRoute(name))setScreen({name:'settings'});
+    }
+  },[admin,name]);
   const latestView=cards.find(c=>c.id===viewing?.id);
   const viewedCard=viewing&&editing?{...viewing,faceLabels:latestView?.faceLabels??viewing.faceLabels,images:latestView?.images??viewing.images}:latestView??viewing;
   const closeEditor = () => {
@@ -190,6 +200,7 @@ function Collection({signedIn=false,scope="preview",demoTab,exit}:{scope?:string
     setReturnViewer(false);
   };
   const route: Navigate = (next, args) => {
+    if(!admin&&testRoute(next))return;
     if(next!=='home')setToast('');
     if(next==='demo'){setPreview(name);return;}
     if(next==='scan'){
@@ -250,7 +261,7 @@ function Collection({signedIn=false,scope="preview",demoTab,exit}:{scope?:string
         !card.sent&&card.recipientChildId===id?{...card,recipient:name}:card))} add={name=>setAlbums(old=>old.includes(name)?old:[...old,name])}>
       <CloudLibrary setCards={setCards} thankEdits={thankEdits}/>
       <AlbumNames.Provider value={albums}>
-      {preview?<Collection demoTab={preview} exit={scan=>{setPreview('');if(scan)setScreen({name:'scan'});}}/>:<>
+      {admin&&preview?<Collection demoTab={preview} exit={scan=>{setPreview('');if(scan)setScreen({name:'scan'});}}/>:<>
       {exit&&<Pressable style={[s.banner,s.row,{justifyContent:'center',gap:20,minHeight:44}]}
         accessibilityRole="button" accessibilityLabel="Exit demo" onPress={()=>exit(false)}>
         <Text style={s.label}>Demo collection</Text><Text style={[s.label,{color:color()}]}>Exit demo ×</Text>

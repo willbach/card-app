@@ -220,13 +220,16 @@ dialog.savingProgress h2{font:600 1.8em Keepsake}
 #freshHome:has(#cloudRows .pendingRow){justify-content:start}
 .fks.camera [data-cloud-status]{color:white}
 .fks.camera .notice [data-cloud-status]{margin:auto;font-size:12px}
+#cardEdits #sampleDone{font-size:16px;min-height:44px;background:var(--accent-soft);padding:0 18px;border-radius:26px}
+.wide #cardEdits:has(#sampleDone:not([hidden])){top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%)}
+#greet h1,.welcomeWords h1{overflow-wrap:anywhere}
 </style>
 <main id="viewer">
 <header><button class="icon" id="homeBtn" aria-label="Back to home"></button><div><h1>Christmas 2025</h1><p class="by">From Mum</p></div><button class="icon" id="topRotate" aria-label="Turn sideways" title="Turn sideways"></button></header>
 <button class="icon" hidden id="exitSpread" aria-label="Return to portrait"></button><button hidden class="icon" id="fullZoom" aria-label="Zoom"></button>
 <section id="stage" aria-label="Christmas card"><div id="book" role="button" tabindex="0"></div></section>
 <div id="pages"><button class="icon" aria-label="Previous page" id="prev"></button><button id="caption" aria-live="polite"></button><button class="icon" aria-label="Next page" id="next"></button></div>
-<div id="dots"></div><div id="cardEdits"><button id="editDetails"><svg viewBox="0 0 24 24"><path d="M4 20l5-1L21 7l-4-4L5 15z M14 6l4 4"/></svg>Edit details</button>
+<div id="dots"></div><div id="cardEdits"><button id="sampleDone" hidden>Continue →</button><button id="editDetails"><svg viewBox="0 0 24 24"><path d="M4 20l5-1L21 7l-4-4L5 15z M14 6l4 4"/></svg>Edit details</button>
 <button id="editScans"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z M8 13a4 4 0 108 0 4 4 0 10-8 0"/></svg>Edit scans</button></div>
 <footer><button id="hint"></button><button id="action"></button></footer>
 </main>
@@ -479,7 +482,7 @@ document.onkeydown=e=>{
  if(e.key==='Enter'||e.key===' '){if(document.activeElement===book){e.preventDefault();book.click()}else if(document.activeElement===document.body)go(target(1))}
 }
 </script>
-<script src="cropEngine.js"></script><!--offline-opencv--><script src="opencvLoader.js"></script><script src="spreadCV.js"></script><script src="cropUI.js"></script><script src="drafts.js"></script><script src="scan.js"></script><script src="people.js"></script><script src="coverArt.js"></script><script src="albumCovers.js"></script><script src="familyAlbums.js"></script><script src="sections.js"></script><script src="lists.js"></script>
+<script src="cropEngine.js"></script><!--offline-opencv--><script src="opencvLoader.js"></script><script src="spreadCV.js"></script><script src="cropUI.js"></script><script src="access.js"></script><script src="setup.js"></script><script src="drafts.js"></script><script src="scan.js"></script><script src="people.js"></script><script src="coverArt.js"></script><script src="albumCovers.js"></script><script src="familyAlbums.js"></script><script src="sections.js"></script><script src="lists.js"></script><script src="onboarding.js"></script>
 <script>
 window.demoPics=files.slice()
 window.demoIcon='icon.jpg'
@@ -496,6 +499,7 @@ window.cards=ownCards
 window.isDemo=false
 let demoStart='home'
 function switchCollection(demo,screen){
+ if(demo&&!FoldAccess.admin())return
  window.DraftCloud?.flushAlbums?.()
  window.isDemo=demo
  window.cards=demo?exampleCards:ownCards
@@ -506,11 +510,11 @@ function switchCollection(demo,screen){
  route(screen)
  if(!demo)window.DraftCloud?.resumeLibrary()
 }
-window.openDemo=()=>{
+window.openDemo=()=>FoldAccess.authorize(()=>{
  if(isDemo)return
  demoStart=['home','albums','people','cards'].includes(active)?active:'home'
  switchCollection(true,demoStart)
-}
+})
 window.exitDemo=()=>{if(isDemo)switchCollection(false,demoStart)}
 window.addCard=(card,recovered=false)=>{
  let id=Date.now()
@@ -533,6 +537,17 @@ Object.assign(icons,{
 })
 const panel=$('panel'),tabbar=$('tabbar')
 let active='home',returnRoute=['home'],two=false
+function keepsakeLine(fallback){
+ if(isDemo)return fallback
+ const {motivations=[],reminderInterests=[]}=previewPreferences.get()
+ if(motivations.includes('handwriting'))return 'Keep their handwriting close, one card at a time.'
+ if(motivations.includes('moving'))return 'Take your favourite cards wherever you go.'
+ if(motivations.includes('clutter'))return 'Keep the words you love without the boxes.'
+ if(motivations.includes('children')&&previewPreferences.get().childrenEnabled)return 'A little history for each child, one card at a time.'
+ if(motivations.includes('sending'))return 'Remember the cards you send as well as the ones you receive.'
+ if(reminderInterests.includes('thank'))return 'See which cards are waiting for a thank-you.'
+ return fallback
+}
 function freshHome(){
  panel.innerHTML=`<div id="freshHome">
   <div id="branding"><img src="mark.jpg" alt=""><strong>Fold<i>&amp;</i>Keep</strong><button class="icon" aria-label="Settings" onclick="route('settings')">${svg('settings')}</button></div>
@@ -547,9 +562,16 @@ function freshHome(){
    <button id="firstScan" onclick="route('scan')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z M8 13a4 4 0 108 0 4 4 0 10-8 0"/></svg>Scan your first card</button>
    <button id="firstAlbums" onclick="route('albums')">${svg('albums')}Browse albums</button>
    <button id="sendLists" hidden onclick="route('lists')">${svg('sendList')} Sending lists <small></small></button>
-   <button id="firstDemo" onclick="openDemo()">View demo collection ${svg('right')}</button>
+   ${FoldAccess.admin()?'<button id="firstDemo" onclick="openDemo()">View demo collection '+svg('right')+'</button>':''}
   </div>
  </div>`
+ const first=previewPreferences.get().firstName
+ if(first){
+  const h=panel.querySelector('.welcomeWords h1')
+  h.textContent='Welcome, '+first+'.'
+ }
+ const sub=panel.querySelector('.welcomeWords p')
+ sub.textContent=keepsakeLine(sub.textContent)
  window.refreshHomeReminders()
 }
 window.refreshHomeReminders=()=>{
@@ -566,7 +588,7 @@ function refreshGreeting(){
  if(active!=='home'||!heading)return
  const now=new Date(),hour=now.getHours()
  const period=hour<12?'morning':hour<18?'afternoon':'evening'
- const name=isDemo?'Justine':''
+ const name=isDemo?'Justine':previewPreferences.get().firstName
  heading.textContent='Good '+period+(name?', '+name:'')+'.'
  // Re-evaluate the device clock each minute, including local time changes.
  greetingTimer=setTimeout(refreshGreeting,60000-now.getSeconds()*1000-now.getMilliseconds())
@@ -584,6 +606,7 @@ function renderHome(){
  <div id="tasks"><button id="todo" onclick="route('thanks')">${svg('mail')}<span>Thank-you notes<small>${total?total+' to send':'All caught up'}</small></span></button>
  <button id="sendLists" onclick="route('lists')">${svg('sendList')}<span>Sending lists<small></small></span></button></div></div>`
  refreshGreeting()
+ panel.querySelector('#greet p').textContent=keepsakeLine(panel.querySelector('#greet p').textContent)
  window.refreshHomeReminders()
  function editButton(c,label){
   const b=document.createElement('button')
@@ -683,6 +706,7 @@ window.refreshRecoveredCollection=()=>{
  panel.scrollTop=scroll
 }
 window.route=(name,data)=>{
+ if(['welcome','membership'].includes(name)&&!FoldAccess.admin())return
  if(active==='draft')window.DraftCloud?.flushAlbums?.()
  // New personal scans always belong to the user's own collection.
  if(isDemo&&name==='scan'&&!data?.card)return switchCollection(false,'scan')
@@ -708,7 +732,7 @@ window.route=(name,data)=>{
  }).join('')
  for(const b of tabbar.children)b.onclick=()=>route(b.dataset.route)
  if(name==='home'){renderHome();window.showUnfinished();window.DraftCloud?.home()}
- else if(name==='scan'||name==='saved')window.renderScan(name==='saved'?data:null,name==='scan'&&data?.card?data:null,data?.initialAlbum,data?.resume,data?.cloud)
+ else if(name==='scan'||name==='saved')window.renderScan(name==='saved'?data:null,name==='scan'&&data?.card?data:null,data?.initialAlbum,data?.resume,data?.cloud,name==='scan'&&!data?.card&&!data?.cloud&&!data?.resume&&previewPreferences.takeBatchPreference())
  else if(name==='lists')window.renderLists(data)
  else {
   window.renderSection(name,data)
@@ -721,7 +745,33 @@ window.route=(name,data)=>{
   }
  }
 }
-$('homeBtn').onclick=()=>restore(viewerReturn)
+let sampleCallback
+window.setupSample=done=>{
+ sampleCallback=done
+ route('viewer',{title:'Birthday wishes',sender:'Sophie',sent:false,format:'folded',images:['sophie.jpg','birthday-left.jpg','note-sophie.jpg','birthday-back.jpg']})
+ $('editDetails').hidden=$('editScans').hidden=true
+ $('sampleDone').hidden=false
+ $('homeBtn').setAttribute('aria-label','Back to setup')
+}
+$('sampleDone').onclick=$('homeBtn').onclick=()=>{
+ if(!sampleCallback)return restore(viewerReturn)
+ const done=sampleCallback; sampleCallback=null
+ $('homeBtn').setAttribute('aria-label','Back to home')
+ $('editDetails').hidden=$('editScans').hidden=false
+ $('sampleDone').hidden=true
+ restore(viewerReturn)
+ done()
+}
 route(new URLSearchParams(location.search).get('screen')==='albums'?'albums':'home')
+document.addEventListener('foldAccess',()=>{
+ if(!FoldAccess.admin()){
+  if(sampleCallback&&previewPreferences.get().complete)$('sampleDone').click()
+  if(['welcome','membership'].includes(active))route('settings')
+ }else if(active==='home')renderHomeWithProgress()
+})
+function renderHomeWithProgress(){
+ if(!document.querySelector('dialog[open]')){renderHome();window.showUnfinished();window.DraftCloud?.home()}
+}
+previewPreferences.boot()
 
 </script></html>

@@ -59,6 +59,7 @@ public final class DraftTransport {
  @JavascriptInterface public boolean available(){return ORIGIN.startsWith("https://");}
  @JavascriptInterface public boolean benchmarkAvailable(){return available();}
  private static boolean valid(String verb,String path){
+   if(path.equals("/api/account"))return "GET".equals(verb)||"PUT".equals(verb)||"DELETE".equals(verb);
    if(path.equals("/api/benchmarks"))return "GET".equals(verb)||"PUT".equals(verb);
    if("PUT".equals(verb)&&path.matches("/api/benchmarks/images/[0-9a-f]{32}"))return true;
    final String item="/api/drafts/[a-zA-Z0-9_-]{1,128}";
@@ -99,7 +100,7 @@ public final class DraftTransport {
  }
  private int request()throws Exception{
    boolean list=path.equals("/api/drafts"),image=path.contains("/images/"),put=verb.equals("PUT");
-   if(!list&&!authorized)return 401;
+   if(!list&&!authorized&&!path.equals("/api/account"))return 401;
    key();
    byte[] nonce=new byte[16];rng.nextBytes(nonce);
    byte[] data=body.toByteArray();body.reset();
@@ -123,9 +124,9 @@ public final class DraftTransport {
        try(OutputStream out=http.getOutputStream()){out.write(data);}
      }
      int code=http.getResponseCode();
-     if(code==401||code==403)authorized=false;
+     if(path.startsWith("/api/drafts")&&(code==401||code==403))authorized=false;
      if(code>=200&&code<300){
-       if(!image||!put)try(InputStream in=http.getInputStream();ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
+       if(code!=204&&(!image||!put))try(InputStream in=http.getInputStream();ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
          byte[] block=new byte[16384];int n;
          while((n=in.read(block))!=-1){
            if(bytes.size()+n>(image?JPEG:JSON+65536))throw new IOException();

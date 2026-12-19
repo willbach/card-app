@@ -20,3 +20,12 @@ bucket_name = "foldkeep-pixel-drafts"
 
 [triggers]
 crons = ["*/15 * * * *"]
+
+[[services]]
+binding = "ADMIN_API"
+service = "card-api-production"
+
+[[ratelimits]]
+name = "LINK_LIMIT"
+namespace_id = "28433"
+simple = { limit = 12, period = 60 }

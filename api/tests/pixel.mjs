@@ -6,7 +6,21 @@ import {localPixel} from './pixel-local.mjs';
 const keypair=()=>generateKeyPairSync('ec',{namedCurve:'prime256v1',publicKeyEncoding:{type:'spki',format:'der'}});
 const sha=data=>createHash('sha256').update(data).digest('hex');
 const device=keypair(), other=keypair();
-const mf=await localPixel(sha(device.publicKey));
+let isAdmin=true,revoked=false,offline=false;
+const secret=randomBytes(32).toString('hex'),token=randomBytes(32).toString('hex');
+const mf=await localPixel(sha(device.publicKey),0,{secret,verify:async req=>{
+ assert.equal(new URL(req.url).origin,'https://card-keeper.justinetien.com');
+ if(offline)return new Response('Unavailable',{status:503});
+ if(req.method==='GET'){
+  assert.equal(new URL(req.url).pathname,'/api/me/admin');
+  if(req.headers.get('authorization')!=='Bearer '+token)return new Response(null,{status:401});
+  return Response.json({admin:isAdmin,userId:'testUser',sessionId:'testSession'});
+ }
+ assert.equal(new URL(req.url).pathname,'/api/me/recheck');
+ assert.equal(req.headers.get('authorization'),'Bearer '+secret);
+ assert.deepEqual(await req.json(),{userId:'testUser',sessionId:'testSession'});
+ return Response.json({admin:isAdmin&&!revoked});
+}});
 try {
   const origin=(await mf.ready).origin;
   const path='/api/drafts', item=path+'/test', image=item+'/images/front';
@@ -50,6 +64,33 @@ try {
   await request(endpoint,{},401);
   await request(endpoint,signed(endpoint),403);
   await db.prepare('INSERT INTO spread_access(owner) VALUES(?)').bind(user).run();
+  await request(endpoint,signed(endpoint),404);
+  const account='/api/account',approval=account+'/approve';
+  const start=async (key=device)=>JSON.parse(await request(account,signed(account,'PUT',JSON.stringify({action:'start'}),key),200)).challenge;
+  const state=async (key=device)=>JSON.parse(await request(account,signed(account,'GET',undefined,key),200));
+  const login=async(challenge,status,origin='https://card-keeper.justinetien.com')=>request(approval,{method:'POST',
+    headers:{origin,authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({challenge})},status);
+  assert.equal((await state()).admin,false);
+  await request(account,{},401);
+  const first=await start();
+  await login(first,403,'https://example.org');
+  isAdmin=false;await login(first,403);isAdmin=true;
+  const next=await start();await login(first,400);await login(next,200);await login(next,400);
+  assert.equal((await state()).admin,true);
+  revoked=true;await request(endpoint,signed(endpoint),404);revoked=false;
+  assert.equal((await state()).admin,false);
+  await login(await start(other),200);assert.equal((await state(other)).admin,true);
+  assert.equal((await state(other)).enrolled,false);
+  await request(path,signed(path,'GET',undefined,other),401);
+  await request(endpoint,signed(endpoint,'GET',undefined,other),401);
+  await login(await start(),200);
+  offline=true;await request(endpoint,signed(endpoint),503);await request(path,signed(path),200);offline=false;
+  await request(account,signed(account,'DELETE'),204);
+  await request(endpoint,signed(endpoint),404);
+  const expired=await start();
+  await db.prepare('UPDATE pixel_links SET expires=0 WHERE device=?').bind(user).run();
+  await login(expired,400);
+  await login(await start(),200);
   assert.equal((await readBench()).enabled,true);
   const pages=[[[0,0],[.5,0],[.5,1],[0,1]],[[.5,0],[1,0],[1,1],[.5,1]]].map(page=>page.map(([x,y])=>({x,y})));
   const geometry={schema:1,width:1080,height:720,format:'folded',turn:3,pages,auto:{method:'opencv',pages}};

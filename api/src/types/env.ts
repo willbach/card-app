@@ -15,6 +15,8 @@ export interface Env {
   // Secrets
   CLERK_SECRET_KEY: string;
   EXPO_ACCESS_TOKEN?: string;
+  ADMIN_EMAILS?: string;
+  ADMIN_RECHECK_SECRET?: string;
 
   // R2 public URL for direct image access
   R2_PUBLIC_URL?: string;
@@ -23,4 +25,5 @@ export interface Env {
 export interface Variables {
   db: DrizzleD1Database<typeof schema>;
   userId: string | null;
+  sessionId?: string;
 }

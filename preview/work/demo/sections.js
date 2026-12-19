@@ -138,6 +138,20 @@ style.textContent=`
 .fk .emptyAlbum select{display:block;width:100%;border:1px solid #67403155;background:#fffcf6;color:inherit;padding:12px;border-radius:12px;font:inherit;text-overflow:ellipsis}
 .fk .emptyAlbum .primary:disabled{opacity:.55}
 .fk .group{background:#fffcf699;border:1px solid #63473129;border-radius:15px;overflow:hidden;padding:0 13px;margin:16px 0}
+.fk .mySetup{margin:13px 0 18px}
+.fk .mySetup label[for]{display:block;border:0;padding:0;min-height:auto;font-size:.92em;font-weight:550}
+.fk .mySetup .childToggle{border-bottom:0;padding-bottom:3px;min-height:44px}
+.fk .mySetup small,.fk .tourPreview small{line-height:1.45}
+.fk .mySetup input[type=text]{font-size:16px;margin-bottom:6px}
+.fk .tourPreview select{width:100%;margin:7px 0 3px;padding:12px 8px;min-width:0;font:inherit;font-size:.92em;color:inherit;background:#fffcf6;border:1px solid #67403155;border-radius:10px}
+.fk .tourPreview label{display:block;min-height:auto;border:0;font-size:.92em;padding:12px 0 0}
+.fk .tourPreview small{margin:10px 0 14px}
+.fk .tourPreview .row{justify-content:space-between}
+#aboutFold summary{cursor:pointer;padding:15px 0;color:var(--ink);font-weight:550}
+#aboutFold summary span{float:right;font-size:.88em;color:#755e50}
+#accountAccess{padding:9px 0}
+#accountAccess [role=status]{font-size:.92em;line-height:1.45}
+#accountAccess strong{display:block;color:var(--accent-deep);padding:10px;font-size:1.4em}
 .fk .group h3{background:#ebeddf;font-size:1.3em;padding:8px 13px;margin:0 -13px}
 .fk .center{text-align:center}
 .fk .account{width:min(36%,145px);border-radius:24%;margin:12px auto}
@@ -149,6 +163,15 @@ style.textContent=`
 `
 document.head.append(style)
 let filter=0,query='',sent=false,ai=true,theme=0
+const accents=['rose','sage','espresso']
+const preferences=()=>window.previewPreferences?.get()||{}
+window.applyPreviewSettings=()=>{
+ const pref=preferences()
+ theme=Math.max(0,accents.indexOf(pref.accent))
+ document.documentElement.dataset.accent=accents[theme]
+ window.fkReduce=!!pref.reduceMotion
+ ai=pref.suggestions!==false
+}
 const icons={pin:'M6 3H18L16 6V12L20 16H4L8 12V6ZM12 16V22',up:'M5 11L12 4L19 11M12 4V20',down:'M5 13L12 20L19 13M12 4V20',back:'M15 3L6 12l9 9',right:'M9 3l9 9-9 9',heart:'M12 21S2 14 2 8a5.5 5.5 0 0 1 10-3 5.5 5.5 0 0 1 10 3c0 6-10 13-10 13Z',mail:'M2 5H22V19H2ZM2 5L12 13 22 5',send:'M21 3L3 11l8 3 3 7ZM11 14L21 3',gear:'M12 2A10 10 0 1 1 12 22A10 10 0 1 1 12 2M12 6A3 3 0 1 1 12 12A3 3 0 1 1 12 6M5 19Q12 8 19 19',tree:'M12 1L6 9h3l-5 5h4l-6 6h20l-6-6h4l-5-5h3ZM12 20v3',cake:'M3 11H21V21H3ZM7 7V11M12 7V11M17 7V11M3 15q3 4 6 0q3 4 6 0q3 4 6 0M7 3v1M12 3v1M17 3v1'}
 const icon=n=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[n]+'"/></svg>'
 const esc=v=>String(v??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]))
@@ -163,7 +186,7 @@ const keys=()=>childKeys[+!!window.isDemo]
 const childKey=i=>keys()[i]??=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')
 const childFor=c=>c.recipientKey?keys().indexOf(c.recipientKey):-1
 const recipient=c=>c.sent?c.sender:window.FamilyAlbums.current().children[childFor(c)]||c.otherPerson
-window.cardRecipient=recipient
+window.cardRecipient=c=>!c.sent&&c.recipientKey&&!families.enabled()?'':recipient(c)
 function recipientChooser(form,card){
  const select=form.querySelector('#fk-recipient'),note=form.querySelector('#fk-retained')
  let retained=!card.sent&&card.otherPerson||'',priorIndex=card.recipientChild??null
@@ -172,12 +195,12 @@ function recipientChooser(form,card){
   const children=window.FamilyAlbums.current().children
   select.replaceChildren(new Option('Me','me'))
   let active=choice==='me'?'me':''
-  children.forEach((name,i)=>{
+  if(families.enabled())children.forEach((name,i)=>{
    const value='child:'+i
    select.add(new Option(name,value))
    if(choice===childKey(i)){active=value;retained=name;priorIndex=i}
   })
-  select.add(new Option('Add a new child','add-child'))
+  if(families.enabled())select.add(new Option('Add a new child','add-child'))
   select.value=active
   note.hidden=!!active
   note.textContent=active?'':'Keeping '+retained+'. Choose a recipient to change it.'
@@ -221,7 +244,7 @@ const unique=values=>{
 }
 const albumsOf=c=>c.albums??(c.album?[c.album]:[])
 const grouped=c=>albumsOf(c).length?albumsOf(c):['Other']
-const peopleOf=c=>unique([...senders(c),recipient(c)])
+const peopleOf=c=>unique([...senders(c),window.cardRecipient(c)])
 // Preserve the legacy primary contact (recipient for sent cards) and track each
 // sender separately. Never split names at punctuation or conjunctions.
 window.cardContacts=(outgoing,primary,other,extra=[])=>{
@@ -242,6 +265,30 @@ const inspiration=[
 ].map(([name,motif,color])=>({name,look:{motif,color,original:false}}))
 const compareAlbumNames=new Intl.Collator(undefined,{sensitivity:"base",numeric:true}).compare
 const families=window.FamilyAlbums
+window.starterCovers=()=>inspiration.map(({name,look})=>({name,html:AlbumCovers.cover(name,look)}))
+window.createStarterAlbum=(title,childNames=[])=>{
+ if(window.isDemo)return null
+ const kids=families.current().children
+ const count=kids.length
+ const names=unique(childNames.map(name=>albumName(name).slice(0,36)).filter(name=>name&&!/^(all|my) albums$/i.test(name)))
+ const children=names.map(childIndex).sort((a,b)=>a-b)
+ const name=albumName(title||'').slice(0,48)
+ let id=null,changed=kids.length!==count
+ if(name&&name.toLowerCase()!=='other'){
+  const group={name,children},all=allAlbums()
+  id=families.existing(group,all)
+  if(!id){
+   id=families.allocate(name,all)
+   ownAlbums.add(id)
+   families.put(id,group)
+   const suggestion=inspiration.find(item=>item.name.toLowerCase()===name.toLowerCase())
+   if(suggestion)AlbumCovers.save(id,suggestion.look)
+   changed=true
+  }
+ }
+ if(changed)albumsChanged()
+ return id
+}
 const allAlbums=()=>unique([...sessionAlbums,...window.cards.flatMap(albumsOf)])
 const fieldsOf=c=>({
  Album:grouped(c).map(id=>families.label(id)),Year:[c.date?.slice(0,4)||c.year||'Undated'],Occasion:[c.occasion],Event:[c.event],
@@ -934,7 +981,8 @@ window.organizeCard=(c,{pending=false,back,save,turn=0,batchAlbums,earlierCards}
   form.querySelectorAll('[data-seg]').forEach(n=>{n.type='button';n.setAttribute('aria-pressed',String(+n.dataset.seg===Number(outgoing)))})
   q('senderColumn').classList.toggle('sent',outgoing)
   q('senderColumn').style.order=outgoing?'1':'0'
-  q('received').hidden=q('recipient').disabled=outgoing
+  q('received').hidden=q('recipient').disabled=outgoing||!families.enabled()
+  q('senderColumn').style.gridColumn=!outgoing&&!families.enabled()?'1 / -1':''
   q('otherPerson').parentElement.hidden=q('otherPerson').disabled=!outgoing
   q('extras').hidden=outgoing;syncMail()
  }
@@ -1113,7 +1161,9 @@ window.childPhoto=(mount,{id,name})=>{
    setName(value){name=value;if(!photo)render()}
  }
 }
+document.addEventListener('foldAccess',()=>document.getElementById('accountAccess')?.repaintTools?.())
 window.renderSection=(name,data)=>{
+ if(['welcome','membership'].includes(name)&&!FoldAccess.admin())return
  const cards=window.cards,host=panel()
  let inner=()=>{}
  host.onclick=e=>{
@@ -1156,6 +1206,7 @@ window.renderSection=(name,data)=>{
  const familyState=families.current()
  const shelfBack=()=>route('albums')
  const links=id=>{
+  if(!families.enabled())return ''
   const names=families.names(id)
   if(!names.length&&familyState.children.some(Boolean)&&id!=='Other')return '<span class="familyLink">My albums</span>'
   return names.length?'<span class="familyLink">'+esc(names.join(' & '))+'</span>':''
@@ -1164,7 +1215,7 @@ window.renderSection=(name,data)=>{
 
  const groups=unique([...sessionAlbums,...cards.flatMap(grouped)]).sort((a,b)=>Object.keys(covers).indexOf(families.title(a))-Object.keys(covers).indexOf(families.title(b)))
  const members=n=>cards.filter(c=>grouped(c).includes(n))
- const demoLink=window.isDemo?'':'<button class="demoAlbums" data-demo-albums>View demo collection'+icon('right')+'</button>'
+ const demoLink=window.isDemo||!FoldAccess.admin()?'':'<button class="demoAlbums" data-demo-albums>View demo collection'+icon('right')+'</button>'
  if(typeof data==='string'&&groups.includes(data)){
   const list=members(data)
   const intro=bar(families.title(data),'albums')+'<div class="albumIntro"><div class="albumHero">'+cover(data,undefined,families.title(data))+'</div><div><h3>'+list.length+(list.length===1?' card':' cards')+'</h3>'+links(data)+'<button data-edit-cover class="editMeta">'+editGlyph+(data==='Other'?'Edit cover':'Edit album')+'</button></div></div>'
@@ -1209,7 +1260,7 @@ window.renderSection=(name,data)=>{
    const metadata=linked(text)
    const all=allAlbums()
    const problem=!text?'Enter an album name.':text.toLowerCase()==='other'?'Other is reserved for cards without an album.':
-    families.existing(metadata,all.filter(n=>n!==existing))?'This name is already in use for these sections. Choose a different name or section.':''
+    families.existing(metadata,all.filter(n=>n!==existing))?(families.enabled()?'This name is already in use for these sections. Choose a different name or section.':'This album name is already in use.') :''
    if(problem){
     error.textContent=problem;error.scrollIntoView({block:'center'})
     if(input){input.setAttribute('aria-invalid','true');input.focus()}
@@ -1223,18 +1274,18 @@ window.renderSection=(name,data)=>{
   return
  }
  const visible=families.filter(groups)
- const active=familyState.active
+ const active=families.enabled()?familyState.active:'all'
  if(active==='all'){
   // Child indices follow creation order and stay stable through renames and deletions.
-  const owner=id=>families.metadata(id).children.reduce((first,i)=>first<0||i<first?i:first,-1)
+  const owner=id=>!families.enabled()?-1:families.metadata(id).children.reduce((first,i)=>first<0||i<first?i:first,-1)
   visible.sort((a,b)=>owner(a)-owner(b)||compareAlbumNames(families.title(a),families.title(b)))
  }
- const setup=!familyState.children.some(Boolean)&&!groups.some(n=>n!=='Other')
+ const setup=(!families.enabled()||!familyState.children.some(Boolean))&&!groups.some(n=>n!=='Other')
  if(setup){
   const unfiled=members('Other').length
   main(brand()+'<div class="firstAlbums"><h2>Your albums</h2><em>Every collection starts with a memory.</em>'+
    '<button class="primary" data-new-album><span>+</span> Create your first album</button>'+
-   '<button class="familyIntro" data-family-new>'+icon('heart')+' Add a child’s section</button>'+
+   (families.enabled()?'<button class="familyIntro" data-family-new>'+icon('heart')+' Add a child’s section</button>':'')+
    '<h3>A little inspiration</h3><p>Tap a cover to make it your own.</p>'+illustrations()+'</div>'+
    (unfiled?'<button class="row otherLink" data-other>Other · '+unfiled+(unfiled===1?' card':' cards')+next+'</button>':'')+demoLink)
  }else{
@@ -1242,8 +1293,8 @@ window.renderSection=(name,data)=>{
   main(brand()+'<div class="albumStart"><h2>Your albums</h2><button class="primary" data-new-album>+ New album</button></div>'+
    families.filters()+(visible.length?'<div class="shelf">'+visible.map((n,i)=>{
     const count=members(n).length
-    const owner=families.names(n).join(' & ')||'My albums',countText=count+(count===1?' card':' cards')
-    return '<button data-album="'+i+'" aria-label="'+esc(families.label(n))+'" aria-description="'+esc(owner)+' · '+countText+'"><div class="albumFrame">'+cover(n,undefined,families.title(n))+families.badges(n)+'</div><span class="countLabel">'+countText+'</span></button>'
+    const owner=families.enabled()?families.names(n).join(' & ')||'My albums':families.label(n),countText=count+(count===1?' card':' cards')
+    return '<button data-album="'+i+'" aria-label="'+esc(families.label(n))+'" aria-description="'+esc(owner)+' · '+countText+'"><div class="albumFrame">'+cover(n,undefined,families.enabled()?families.title(n):families.label(n))+families.badges(n)+'</div><span class="countLabel">'+countText+'</span></button>'
    }).join('')+'</div>':'<div class="familyEmpty"><h3>'+emptyLabel+'</h3><p>Choose a cover to start an album here.'+
     (groups.some(n=>n!=='Other')?' To move an existing album, open it in All albums and tap Edit album.':'')+'</p>'+illustrations()+'</div>')+demoLink)
  }
@@ -1415,18 +1466,69 @@ window.renderSection=(name,data)=>{
  }
  renderNotes()
  }else if(name==='settings'){
- const storage=window.isDemo?'Sample cards stay in this demo. Nothing you change here is saved to cloud storage.':window.DraftCloud?'Cloud storage keeps saved scans, albums, child sections, album assignments, received-card recipients and thank-you notes for this installation. Profile photos stay in this session.':'This preview keeps scans and card details only until you reload. Cloud storage is unavailable.'
- main(bar('Settings',data?.lists?'lists':'home')+'<section class="ownerProfile"></section>'+window.reminderSettings()+'<section id="splitBench" class="group" hidden></section><div class="group"><h3>Appearance</h3>'+seg(['Rose','Sage','Espresso'],theme)+'<small>Button and selection color throughout the app</small>'+option('Reduce motion','motion',!!window.fkReduce)+'</div><div class="group"><h3>Privacy</h3>'+option('Draft suggestions','ai',ai)+'<small>Uses editable sample wording. You choose when to copy and send each note.</small></div><div class="group"><h3>Account previews</h3>'+row('Welcome','welcome')+row('Membership','membership')+'</div><div class="notice">'+storage+'</div>')
+ const prefs=window.previewPreferences
+ const personal=prefs&&!window.isDemo
+ const storage=window.isDemo?'Sample cards stay in this demo. Nothing you change here is saved to cloud storage.':window.DraftCloud?'Cloud storage keeps saved scans, albums, recipient assignments and thank-you notes for this installation. Profile photos stay in this session.':'This preview keeps scans and card details only until you reload. Cloud storage is unavailable.'
+ const profile=personal?'<div class="mySetup"><label for="fk-firstName">First name</label>'+
+  '<input type="text" id="fk-firstName" value="'+esc(preferences().firstName)+'" autocomplete="off" maxlength="40" placeholder="How should we greet you?">'+
+  '<small>'+(window.DraftCloud?'For your greeting. Saved in cloud storage.':'For your greeting this session.')+'</small>'+
+  '<label class="childToggle"><input id="fk-childrenEnabled" type="checkbox" '+(families.enabled()?'checked':'')+'>Show child profiles</label>'+
+  '<small>Organize albums by child and choose who received a card. Turning this off keeps existing profiles and assignments.</small></div>':''
+ const preview=()=>personal&&FoldAccess.admin()?'<div class="group tourPreview"><h3>Admin tools</h3><button class="row" id="fk-demo">View demo collection'+next+'</button><h3>Preview the welcome tour</h3>'+
+  '<label for="fk-variant">When to show the trial offer</label>'+
+  '<select id="fk-variant"><option value="random">Choose at random</option><option value="B">After the example card</option><option value="C">After the first scan</option></select>'+
+  '<button class="row" id="fk-replay">Replay welcome tour'+next+'</button>'+
+  '<button class="row" id="fk-paywall">Preview trial offer'+next+'</button>'+
+  '<small>No payment or trial will start.</small></div>': ''
+ main(bar('Settings',data?.lists?'lists':'home')+'<section class="ownerProfile"></section>'+profile+window.reminderSettings()+
+  '<div class="group"><h3>Appearance</h3>'+seg(['Rose','Sage','Espresso'],theme)+
+  '<small>Button and selection color throughout the app</small>'+option('Reduce motion','motion',!!window.fkReduce)+
+  '</div><div class="group"><h3>Privacy</h3>'+option('Draft suggestions','ai',ai)+
+  '<small>Uses editable sample wording. You choose when to copy and send each note.</small></div><div id="adminTools"></div><div class="notice">'+storage+'</div>'+
+  '<details id="aboutFold" class="group" hidden><summary>About Fold &amp; Keep <span></span></summary><section id="accountAccess"></section></details>')
+ if(personal){
+  const first=host.querySelector('#fk-firstName')
+  first.oninput=()=>prefs.set({firstName:albumName(first.value)})
+  first.onblur=()=>{
+   first.value=preferences().firstName||''
+   window.DraftCloud?.flushAlbums?.()
+  }
+  host.querySelector('#fk-childrenEnabled').onchange=e=>{
+   prefs.set({childrenEnabled:e.target.checked})
+   families.current().active='all'
+  }
+ }
  mountOwner(host.querySelector('.ownerProfile'))
  window.wireReminders()
- if(!window.isDemo&&window.DraftCloud?.mountBench){
-  const testing=host.querySelector('#splitBench')
-  testing.hidden=false
-  window.DraftCloud.mountBench(testing)
+ const account=host.querySelector('#accountAccess')
+ const tools=host.querySelector('#adminTools')
+ const paintTools=()=>{
+  tools.replaceChildren()
+  if(!personal||!FoldAccess.admin())return
+  tools.innerHTML=preview()
+  tools.querySelector('#fk-demo').onclick=()=>window.openDemo()
+  tools.querySelector('#fk-replay').onclick=()=>prefs.replay(tools.querySelector('#fk-variant').value)
+  tools.querySelector('#fk-paywall').onclick=()=>prefs.paywall()
+  if(FoldAccess.enrolled()){
+   const testing=document.createElement('section')
+   testing.id='splitBench';testing.className='group';tools.append(testing)
+   window.DraftCloud?.mountBench(testing)
+  }else tools.insertAdjacentHTML('beforeend','<small>Inside-page scan tests are available only on the enrolled device.</small>')
  }
- inner=b=>{if(!('seg'in b.dataset))return;theme=Number(b.dataset.seg);document.documentElement.dataset.accent=['rose','sage','espresso'][theme];route('settings')}
- host.querySelector('#fk-ai').onchange=e=>ai=e.target.checked
- host.querySelector('#fk-motion').onchange=e=>window.fkReduce=e.target.checked
+ if(personal){
+  account.repaintTools=paintTools
+  FoldAccess.paint()
+  paintTools()
+ }
+ inner=b=>{
+  if(!('seg'in b.dataset))return
+  theme=Number(b.dataset.seg)
+  document.documentElement.dataset.accent=accents[theme]
+  prefs?.set({accent:accents[theme]})
+  host.querySelectorAll('[data-seg]').forEach(t=>t.setAttribute('aria-pressed',String(t===b)))
+ }
+ host.querySelector('#fk-ai').onchange=e=>{ai=e.target.checked;prefs?.set({suggestions:ai})}
+ host.querySelector('#fk-motion').onchange=e=>{window.fkReduce=e.target.checked;prefs?.set({reduceMotion:window.fkReduce})}
  }else if(name==='welcome'){
  main(bar('Welcome','settings')+'<div class="center"><h2>Fold <i style="color:var(--pink)">&amp;</i> Keep</h2><img class="account" src="'+window.demoIcon+'" alt=""><p>A lifetime of cards,<br>always with you.</p><small>Account preview · No sign-in required here.</small>'+primary('Continue with Apple','membership')+row('Continue with Google','membership')+row('Use email','membership')+'<button class="btnlink" data-r="home">Preview signed-in home</button></div>')
  }else if(name==='membership'){

@@ -13,6 +13,8 @@ const encode=bytes=>{
 }
 function request(method,path,data){
  const run=async()=>{
+  if(path.startsWith('/api/benchmarks')&&(!benchAvailable()||document.hidden))
+   throw Object.assign(Error('Not verified'),{status:403})
   const id=++seq
   if(!bridge.start(id,method,path))throw Error('Unavailable')
   if(data){
@@ -44,9 +46,18 @@ let connected=false,checking=false,index=[],notice='',loading=false
 // Device-only, optional, independent of normal draft/library persistence.
 // The bridge exposes only this fixed endpoint to the signed preview.
 const benchPath='/api/benchmarks'
-const benchAvailable=()=>!window.isDemo&&bridge.benchmarkAvailable?.()===true
+window.FoldAccess.initialize(request)
+const benchAvailable=()=>FoldAccess.enrolled()&&!window.isDemo&&bridge.benchmarkAvailable?.()===true
 let eligibility=null,benchBusy=false,benchProblem='',benchChange=null,checkingBench=false
 const benchQueue=[]
+let revision=0
+document.addEventListener('foldAccess',()=>{
+ revision++
+ eligibility=null;benchChange=null;benchQueue.length=0;benchProblem=''
+ clearTimeout(reconnectTimer);reconnectTimer=0
+ if(benchAvailable()&&connected)checkBench()
+ display()
+})
 let reconnectTimer=0,reconnectStep=0,permanentFailure=false
 const waitingForTestCopy=()=>!!benchQueue.length||!!benchChange
 function scheduleReconnect(){
@@ -84,7 +95,10 @@ async function checkBench(){
  if(!benchAvailable()||!connected||checkingBench)return
  checkingBench=true
  try{
-  eligibility=await request('GET',benchPath)
+  const token=revision
+  const access=await request('GET',benchPath)
+  if(token!==revision||!benchAvailable())return
+  eligibility=access
   if(benchChange&&benchChange.epoch!==eligibility.epoch){
    if(eligibility.lastChange===benchChange.change)benchChange=null
    else if(benchChange.action==='disable')benchChange.epoch=eligibility.epoch
@@ -132,7 +146,7 @@ async function benchBytes(job){
  }finally{photo.close();canvas.width=canvas.height=0}
 }
 function benchmark({src,file,turn,pages,auto,format}){
- if(!benchAvailable()||eligibility?.enabled===false||benchChange)return
+ if(!benchAvailable()||!eligibility?.enabled||benchChange||document.hidden)return
  // Keep at most the newest 50 accepted sources while offline. File handles
  // stay in memory only. Do not send anything until enrollment is confirmed.
  if(benchQueue.length>=50)benchQueue.shift()
@@ -147,7 +161,7 @@ async function runBench(){
  if(benchBusy||!benchAvailable()||!connected||benchProblem||!eligibility)return
  benchBusy=true;paintBench()
  try{
-  while(!window.isDemo&&(benchChange||benchQueue.length)){
+  while(benchAvailable()&&!document.hidden&&(benchChange||benchQueue.length)){
    if(benchChange){
     eligibility=await request('PUT',benchPath,benchChange)
     benchChange=null
@@ -159,6 +173,7 @@ async function runBench(){
    try{
     const packet=await benchBytes(job)
     if(job!==benchQueue[0])continue
+    if(!benchAvailable()||document.hidden)break
     await request('PUT',benchPath+'/images/'+job.id,packet)
     if(job!==benchQueue[0])continue
     benchQueue.shift()
@@ -251,6 +266,13 @@ function restoreThankYou(card){
  const patch=thankUpdates.get(card.cloudId)
  if(!card.sent&&patch)Object.assign(card,thankPatch(patch))
 }
+function saveNickname(){
+ if(window.isDemo)return
+ dirtyAlbums=true
+ clearTimeout(thankTimer)
+ if(document.activeElement?.id==='fk-firstName')thankTimer=setTimeout(flushAlbums,550)
+ else flushAlbums()
+}
 function saveAlbums(){
  if(window.isDemo)return
  dirtyAlbums=true
@@ -260,7 +282,7 @@ function flushAlbums(){
  if(!dirtyAlbums||!catalog||window.isDemo||checking)return
  clearTimeout(thankTimer)
  const library=window.albumLibrary.snapshot()
- catalog.snapshot({kind:'albums',complete:true},{library,thankUpdates:[...thankUpdates],completed:[]},true)
+ catalog.snapshot({kind:'albums',complete:true},{library,firstName:window.previewPreferences?.get().firstName,thankUpdates:[...thankUpdates],completed:[]},true)
  dirtyAlbums=false
 }
 // Each completed photo gets a distinct temporary placeholder. Fetch only
@@ -477,6 +499,7 @@ async function checkAccess(){
     const manifest=await request('GET',base+'/'+catalogId)
     if(window.isDemo){recheck=true;return}
     if(manifest.version!==catalogRow.version||manifest.payload.library?.schema!==1)throw Error('Invalid albums')
+    window.previewPreferences?.restoreNickname(manifest.payload.firstName)
     window.albumLibrary.restore(manifest.payload.library)
     for(const [key,patch] of manifest.payload.thankUpdates||[]){
      if(!thankUpdates.has(key))thankUpdates.set(key,thankPatch(patch))
@@ -666,7 +689,7 @@ function resumeLibrary(){
  if(recheck){recheck=false;check()}
  runBench();scheduleReconnect();flushAlbums()
 }
-window.DraftCloud={benchmark,mountBench,benchPending:()=>benchAvailable()&&!eligibility&&!benchChange,benchEnabled:()=>benchAvailable()&&!!eligibility?.enabled&&!benchChange,create,home,badge,status,saveAlbums,saveBack,saveThankYou,flushAlbums,readyToEdit,resumeLibrary}
+window.DraftCloud={benchmark,mountBench,benchPending:()=>benchAvailable()&&!eligibility&&!benchChange,benchEnabled:()=>benchAvailable()&&!!eligibility?.enabled&&!benchChange,create,home,badge,status,saveAlbums,saveNickname,saveBack,saveThankYou,flushAlbums,readyToEdit,resumeLibrary}
 window.addEventListener('pagehide',flushAlbums)
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flushAlbums();else scheduleReconnect()})
 window.addEventListener('online',()=>{if(!loading)check()})

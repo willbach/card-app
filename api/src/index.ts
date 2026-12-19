@@ -9,6 +9,7 @@ import { createDb } from './lib/db';
 import { authMiddleware } from './middleware/auth';
 
 // Routes
+import admin from './routes/admin';
 import cardsRoutes from './routes/cards';
 import cardImagesRoutes from './routes/cardImages';
 import tagsRoutes from './routes/tags';
@@ -51,6 +52,10 @@ app.use('*', async (c, next) => {
   c.set('db', db);
   return next();
 });
+
+// The browser link is public. Rechecks use a service credential, never a
+// Clerk JWT. The status route verifies a Clerk session in its own router.
+app.route('/api/me',admin);
 
 // Auth middleware on /api/* routes
 app.use('/api/*', authMiddleware);

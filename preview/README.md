@@ -1,6 +1,6 @@
 # Fold & Keep previews
 
-The Pixel preview uses the HTML app in [work/demo](work/demo), packaged by [work/embed.py](work/embed.py). This snapshot includes the Android shell, download page templates, offline OpenCV runtime, bundled example art and selected browser tests for v0.42. For the other previews see the [iOS shell](work/ios/README.md) and [Expo Go adapter](work/iphone58/README.md). Run those two from their checked-in locations.
+The Pixel preview uses the HTML app in [work/demo](work/demo), packaged by [work/embed.py](work/embed.py). This snapshot includes the Android shell, download page templates, offline OpenCV runtime, bundled example art and selected browser tests for v0.45. For the other previews see the [iOS shell](work/ios/README.md) and [Expo Go adapter](work/iphone58/README.md). Run those two from their checked-in locations.
 
 ## Open the web preview
 
@@ -21,6 +21,8 @@ For browser regression checks, keep the local server running. In a separate shel
 
 ```sh
 cd preview/work/qa
+node setup43.cjs
+node settings43.cjs
 node recipient42.cjs
 node ratio40.cjs
 node bow39.cjs
@@ -48,7 +50,7 @@ npm ci --prefix work/qa
 python3 work/embed.py
 ```
 
-The symlink resolves `card-app/api/tests/pixel-local.mjs` and `card-app/api/node_modules/.bin/wrangler`. With the local server still running, run `node work/qa/recipientCloud42.cjs` and `node work/qa/benchmark39.cjs` from this workspace. They generate temporary test identities and run Miniflare locally with disposable storage. The benchmark checks a synthetic spread, deferred upload, retry, deletion and isolation from demo cards.
+The symlink resolves `card-app/api/tests/pixel-local.mjs` and `card-app/api/node_modules/.bin/wrangler`. With the local server still running, run `node work/qa/admin45.cjs`, `node work/qa/setupCloud43.cjs`, `node work/qa/recipientCloud42.cjs` and `node work/qa/benchmark39.cjs` from this workspace. They generate temporary test identities and run Miniflare locally with disposable storage. The benchmark checks a synthetic spread, deferred upload, retry, deletion and isolation from demo cards.
 
 The Android scripts target macOS and expect the following inputs under the **temporary workspace** in `work/android`.
 

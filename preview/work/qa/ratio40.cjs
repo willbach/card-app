@@ -4,6 +4,7 @@ let b=await chromium.launch({channel:'chrome'})
 try{
 for(const width of [320,390]){
  const p=await b.newPage({viewport:{width,height:width===320?640:844},hasTouch:true,isMobile:true})
+ await p.addInitScript(()=>localStorage.setItem('fold.keep.setup.1',JSON.stringify({complete:true,discovery:true,variant:'B'})))
  await p.goto('http://127.0.0.1:8734/')
  await p.evaluate(()=>{
  const art=(w,h)=>{const a=document.createElement('canvas'),g=a.getContext('2d');a.width=w;a.height=h;g.fillStyle='#704535';g.fillRect(0,0,w,h);g.fillStyle='#e7ada7';g.fillRect(6,6,w-12,h-12);g.fillStyle='#ffeebc';g.beginPath();g.arc(w/2,h/2,Math.min(w,h)*.35,0,Math.PI*2);g.fill();return a.toDataURL()}

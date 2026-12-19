@@ -3,6 +3,7 @@ const {chromium}=require('playwright-core')
  const b=await chromium.launch({channel:'chrome'})
  try{
  const p=await b.newPage()
+ await p.addInitScript(()=>localStorage.setItem('fold.keep.setup.1',JSON.stringify({complete:true,discovery:true,variant:'B'})))
  await p.goto(process.argv[2]||'http://127.0.0.1:8734/')
  const results=await p.evaluate(async()=>{
   const canvas=document.createElement('canvas'),w=canvas.width=880,h=canvas.height=495

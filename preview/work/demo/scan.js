@@ -307,13 +307,13 @@ window.showUnfinished=()=>{
 }
 let dispose=()=>{}
 window.stopScan=()=>dispose()
-window.renderScan=(stored,editing,initialAlbum,resume,cloud)=>{
+window.renderScan=(stored,editing,initialAlbum,resume,cloud,guidedBatch=false)=>{
  dispose()
  if(resume&&resume.demo===window.isDemo&&pauses.delete(resume)){resume.restore();return}
  const panel=document.querySelector('#panel'), root=document.createElement('section')
  root.className='fks';panel.onclick=null;panel.replaceChildren(root)
  const formats={folded:'Folded card',top:'Top-fold card',postcard:'Postcard',photo:'Photo card',invitation:'Invitation · Multiple pages'}
- let details={},turns=[],crops=[],adding=false,faces=[],stopCrop=null,saving=false;let nameValue=null,titleValue=null; let format='folded',batch=false,idx=0,images=[],retaking=false,count=0,active=true,created=null
+ let details={},turns=[],crops=[],adding=false,faces=[],stopCrop=null,saving=false;let nameValue=null,titleValue=null; let format='folded',batch=guidedBatch,idx=0,images=[],retaking=false,count=0,active=true,created=null
  // A saved scan borrows existing sources. Only newly selected or generated
  // URLs belong to this editor and can be released when cancelling or retaking.
  // Cards in a deferred batch own their photos independently of the active scan.
@@ -526,7 +526,7 @@ window.renderScan=(stored,editing,initialAlbum,resume,cloud)=>{
   const controls=count
    ?'<div class="pair batchActions">'+btn('finishBatch','Finish batch','btt')+btn('start',draft?'Start a new scan':'Scan next card','btt primary')+'</div>'
    :btn('batch','<span>Batch mode<small>Scan multiple cards in a row</small></span><span class="sw"></span>','batch','role="switch" aria-checked="'+batch+'"')+option+btn('start',draft?'Start a new scan':'Start scan','btt primary')
-  screen(bar()+(count?'<h2>Choose a format</h2>'+status:heading('Choose a format','What are you scanning?'))+resume+'<div class="sg">'+Object.entries(formats).map(([key,title])=>btn(key,'<div class="illus '+key+'"><span><img src="'+(key==='postcard'?postcardGuides[0]:guides.front)+'" alt=""></span></div>'+(key==='invitation'?'<span>'+title+'<small>Front, optional back & inserts</small></span>':title)+(format===key?'<span class="ok">'+svg('yes')+'</span>':''),key==='invitation'?'tile wideChoice':'tile','aria-pressed="'+(key===format)+'"')).join('')+'</div>'+controls)
+  screen(bar()+(count?'<h2>Choose a format</h2>'+status:heading('Choose a format',remote?'Scans auto-save to your private cloud storage.':'What are you scanning?'))+resume+'<div class="sg">'+Object.entries(formats).map(([key,title])=>btn(key,'<div class="illus '+key+'"><span><img src="'+(key==='postcard'?postcardGuides[0]:guides.front)+'" alt=""></span></div>'+(key==='invitation'?'<span>'+title+'<small>Front, optional back & inserts</small></span>':title)+(format===key?'<span class="ok">'+svg('yes')+'</span>':''),key==='invitation'?'tile wideChoice':'tile','aria-pressed="'+(key===format)+'"')).join('')+'</div>'+controls)
   if(count||draft)root.querySelector('.sbar').insertAdjacentHTML('beforeend',btn('pause','Save & exit','pauseScan'))
  }
  const askToDiscard=action=>{
@@ -827,6 +827,8 @@ window.renderScan=(stored,editing,initialAlbum,resume,cloud)=>{
    root.querySelector('small').textContent='Take or choose a photo for every page before saving.'
    return
   }
+  // Only after a real photo has passed review. Dismissing keeps every edit.
+  if(!editing&&!demo&&window.previewPreferences.gate(()=>{if(active)save()}))return
   saving=true
   const saveButton=root.querySelector('[data-do=save]')
   saveButton.textContent='Saving…'
@@ -1091,7 +1093,10 @@ window.renderScan=(stored,editing,initialAlbum,resume,cloud)=>{
    case 'details':window.route('details',created);break
    case 'view':window.route('viewer',created);break
    case 'another':window.route('scan');break
-   case 'done':window.route('home');break
+   case 'done':
+    if(!demo&&stored&&!window.previewPreferences.get().discovery)window.Onboarding.discovery(()=>window.route('home'))
+    else window.route('home')
+    break
   }
  }
  if(editing){
