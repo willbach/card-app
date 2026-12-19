@@ -5,8 +5,8 @@ Use a development copy with the personal team and the production service. Use te
 1. Launch from the icon. Check the sign-in screen. Close the app and open it again.
 2. Select **Explore the sample collection**. Check Home, Cards, Albums and People. Open a card. Exit the sample collection.
 3. Check Google sign-in and the return to the app. Sign out. Check native Apple sign-in. Test email codes and password sign-in on separate test accounts. Check that the second account cannot see the first collection.
-4. In Library, open **Fold & Keep**. Scan a test card with the camera. Import another image. Adjust the corners, save, close the app and reopen the saved draft. Check that the images match.
-5. Edit the card, mark it as a favorite, assign a person and add it to an album. Check each change after a fresh launch. Check the separate Library, card, album and event screens.
+4. On Home, tap the center plus button. Scan a test card with the camera. Import another image. Adjust the corners, save, close the app and reopen the saved draft. Check that the images match.
+5. Edit the card, mark it as a favorite, assign a person and add it to an album. Check each change after a fresh launch. Check Cards, Albums, People and Sending lists.
 6. Enable planner reminders. Allow notifications. Confirm registration without printing the token. Check delivery on the locked phone. Open the alert and check the destination. Check cancellation and sign-out.
 7. Test account deletion only with a disposable account. Check that its session, stored scans and reminders are gone. Verify Apple authorization revocation for an Apple-linked test account.
 8. Test the dedicated App Review account on a fresh install. Check that it can access the full app without access to a private inbox.

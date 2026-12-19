@@ -45,7 +45,7 @@ function AuthenticatedIndex() {
   }
 
   if (isSignedIn) {
-    return <Redirect href="/(tabs)" />;
+    return <Redirect href="/collection" />;
   }
 
   // On native, wait for grace period

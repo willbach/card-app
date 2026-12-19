@@ -36,7 +36,6 @@ export default function RootLayout() {
             >
               <Stack.Screen name="index" />
               <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
               <Stack.Screen name="sso-callback" options={{ headerShown: false }} />
             </Stack>
           </ToastProvider>
@@ -72,7 +71,10 @@ function AccountRoutes(){
     <Stack.Screen name="sso-callback"/>
     <Stack.Protected guard={!isSignedIn}><Stack.Screen name="(auth)"/><Stack.Screen name="demo"/></Stack.Protected>
     <Stack.Protected guard={isSignedIn}>
-      <Stack.Screen name="(tabs)"/>
+      <Stack.Screen name="collection"/>
+      <Stack.Screen name="settings"/>
+      <Stack.Screen name="albums"/>
+      <Stack.Screen name="events"/>
       <Stack.Screen name="preview"/>
       <Stack.Screen name="album/[id]"/>
       <Stack.Screen name="event/[id]"/>

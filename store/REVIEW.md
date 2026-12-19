@@ -11,9 +11,9 @@ The category is Lifestyle. The support address is will@galebach.xyz.
 
 Choose **Explore the sample collection** on the sign-in screen. Open a card from Home, browse Cards, then check Albums and People. The sample collection uses bundled images and does not save to an account.
 
-Sign in to test personal scans and reminders. Select **Fold & Keep** in Library. Use the center scan button to photograph or import a card. Return to Home after saving a draft and reopen it. Open the sending planner to enable reminders. Push delivery requires notification permission on a physical device.
+Sign in to test personal scans and reminders. Use the center scan button to photograph or import a card. Return to Home after saving a draft and reopen it. Tap the gear on Home. Under Card reminders, choose Enable notifications. Push delivery requires notification permission on a physical device.
 
-To delete an account, return to the account screen. Open Settings and select **Delete account**. Confirm to request permanent removal.
+To delete an account, tap the gear on Home and select **Delete account**. Confirm to request permanent removal.
 
 ## Before submission
 

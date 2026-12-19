@@ -157,18 +157,18 @@ function Tabs({ current, route }: { current: string; route: Navigate }) {
   })}</View>;
 }
 
-export default function FoldKeep({ signedIn = false,scope, sample }: { signedIn?: boolean; scope?:string; sample?:"home"|"albums"|"cards"|"people" }) {
+export default function FoldKeep({ start = "home",scope, sample }: { start?: "home"|"albums"|"settings"|"sending"; scope?:string; sample?:"home"|"albums"|"cards"|"people" }) {
   usePreferences();
   const [loaded,error] = useFonts({...fontFiles,...Ionicons.font});
   return <SafeAreaView style={s.safe}>
     {!loaded && !error ? <ActivityIndicator color={color()} style={{flex:1}} /> : sample ? <Collection demoTab={sample} exit={()=>router.replace('/(auth)/sign-in')}/> :
-      <Collection key={scope} scope={scope} signedIn={signedIn}/>}
+      <Collection key={scope} scope={scope} start={start}/>}
   </SafeAreaView>;
 }
 
 // Keep personal state and providers mounted while exploring a separate demo.
 // A scan from the demo always starts in the personal collection.
-function Collection({signedIn=false,scope="preview",demoTab,exit}:{scope?:string;signedIn?:boolean;demoTab?:string;exit?:(scan:boolean)=>void}) {
+function Collection({start="home",scope="preview",demoTab,exit}:{scope?:string;start?:string;demoTab?:string;exit?:(scan:boolean)=>void}) {
   const admin=useAdminTools();
   const [preview,setPreview]=useState('');
   const [draftId,setDraftId]=useState<string>();
@@ -181,7 +181,7 @@ function Collection({signedIn=false,scope="preview",demoTab,exit}:{scope?:string
   const [thankEdits,editThanks]=useState(new Map<string,ThankRecord>());
   const [cards, setCards] = useState<Card[]>(()=>demoTab?sampleCards():[]);
   const [albums,setAlbums] = useState<string[]>(()=>[...new Set(cards.flatMap(memberships))]);
-  const [screen,setScreen] = useState<Route>({name:demoTab||'home'});
+  const [screen,setScreen] = useState<Route>({name:demoTab||start});
   const [viewing,setViewing] = useState<Card | null>(null);
   const [scanId,setScanId] = useState<string|null>(null);
   const scanCard=cards.find(c=>c.id===scanId);
@@ -266,9 +266,6 @@ function Collection({signedIn=false,scope="preview",demoTab,exit}:{scope?:string
         <Text style={s.label}>Demo collection</Text><Text style={[s.label,{color:color()}]}>Exit demo ×</Text>
       </Pressable>}
       <View style={[s.container,name==='scan'&&{maxWidth:960},(!!viewing||!!editing||!!scanCard)&&{display:'none'}]}>
-        {signedIn && name!=='scan' && <Pressable style={s.banner} onPress={()=>router.canGoBack()?router.back():router.replace('/(tabs)')}>
-          <Text style={s.label}>Return to account</Text>
-        </Pressable>}
         <View style={{flex:1}}>
           {name==='home' ? <Home cards={cards} route={route} shelf={!demoTab&&<DraftShelf
             resume={(id,album)=>{setDraftId(id);setScreen({name:'scan',data:album});}}/>}/> :

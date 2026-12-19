@@ -1,4 +1,6 @@
 import {useAdminTools,testRoute} from './AdminTools';
+import {useAuthContext} from '../context/AuthContext';
+import {deleteAccount} from '../lib/api';
 import {CardPhoto} from './CardPhoto';
 import ThankTracker,{NoteMode,NoteProgress,SentCheck} from './ThankTracker';
 import {activeNotes,individual,editNote,outstanding} from './senders';
@@ -8,7 +10,7 @@ import React, { useState } from 'react';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch,
+  Alert, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch,
   Text, TextInput, View, useWindowDimensions, type ImageSourcePropType,
 } from 'react-native';
 import { Card, images, colors, fonts } from './shared';
@@ -504,6 +506,60 @@ function Draft({ name, data, cards, route, update }: Props) {
   </>;
 }
 
+function Profile() {
+  const {user} = useAuthContext();
+  const name = [user?.firstName, user?.lastName].filter(Boolean).join(' ');
+  return <View style={[s.box,{backgroundColor:'#F7EAE1',marginBottom:0}]}>
+    <PhotoEditor owner demo={false} name="" summary={name || 'My profile'} detail={user?.email || undefined}/>
+  </View>;
+}
+
+function AccountActions() {
+  const {signOut} = useAuthContext();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  function confirm(remove: boolean) {
+    const title = remove ? 'Delete account' : 'Sign out';
+    const message = remove
+      ? 'Permanently delete your account, cards, scans, photos and reminders? This cannot be undone.'
+      : 'Sign out of Fold & Keep on this device?';
+    async function proceed() {
+      setBusy(true);
+      setError('');
+      let deleted = false;
+      try {
+        if (remove) {
+          await deleteAccount();
+          deleted = true;
+        }
+        await signOut();
+      } catch {
+        setError(deleted ? 'Deletion requested. Close the app to end this session.' :
+          remove ? 'Could not confirm deletion. Try again or contact support.' : 'Could not sign out. Try again.');
+        setBusy(false);
+      }
+    }
+    if (Platform.OS === 'web') {
+      if (window.confirm(message)) void proceed();
+    } else {
+      Alert.alert(title, message, [
+        {text:'Cancel',style:'cancel'},
+        {text:title,style:remove?'destructive':'default',onPress:()=>void proceed()},
+      ]);
+    }
+  }
+  return <>
+    <Text style={s.group}>Account</Text>
+    {['Sign out','Delete account'].map((title,i)=>
+      <Pressable key={title} accessibilityRole="button" disabled={busy} onPress={()=>confirm(i===1)}
+        style={[s.row,s.line,{paddingHorizontal:10,opacity:busy?0.5:1}]}>
+        <Glyph icon={i?'trash-outline':'log-out-outline'} color={i?'#943E48':colors.ink}/>
+        <Text style={[s.text,{color:i?'#943E48':colors.ink}]}>{title}</Text>
+      </Pressable>)}
+    {!!error && <Text accessibilityRole="alert" style={s.small}>{error}</Text>}
+  </>;
+}
+
 function Settings({ route }: Props) {
   const admin=useAdminTools();
   const book=useBook();
@@ -516,7 +572,7 @@ function Settings({ route }: Props) {
     </View>;
   return <>
     <Bar title="Settings" back={() => route('home')} />
-    <OwnerPhotoEditor/>
+    {book.cloud ? <Profile/> : <OwnerPhotoEditor/>}
     <Text style={s.group}>Appearance</Text>
     <Segments options={['Rose','Sage','Espresso']} value={current.theme} set={theme => change({ theme })} />
     <Text style={s.small}>Button and selection color</Text>
@@ -534,6 +590,7 @@ function Settings({ route }: Props) {
     <Action label="Privacy Policy" secondary press={()=>void Linking.openURL('https://card-keeper.justinetien.com/privacy')}/>
     <Action label="Support" secondary press={()=>void Linking.openURL('https://card-keeper.justinetien.com/support')}/>
     <Text style={[s.small,s.box]}>{book.cloud?'Your account saves scans, albums, portraits, card details and thank-you notes. Check the save status before leaving.':'Changes to the sample collection last only for this session.'}</Text>
+    {book.cloud && <AccountActions/>}
   </>;
 }
 

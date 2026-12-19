@@ -15,3 +15,6 @@ for(const required of ['email_code','/api/drafts','/api/reminders','Explore the 
 for(const page of ['privacy','support'])
   assert(readFileSync('dist/'+page+'.html','utf8').includes('mailto:will@galebach.xyz'));
 console.log('Production web bundle and public pages passed.');
+assert(source.includes('/collection') && source.includes('Delete account'),'Missing signed-in collection or account settings');
+for(const stale of ['Return to account','Scan cards and resume drafts','/(tabs)'])
+  assert(!source.includes(stale),'Obsolete navigation in bundle '+stale);

@@ -77,7 +77,7 @@ export function Avatar({name,demo,size=52,childId,initials,owner}:Props&{size?:n
     </View>;
 }
 
-export function PhotoEditor({name,demo,childId,summary,pin,onBusy,owner}:Props&{summary?:string;pin?:React.ReactNode;onBusy?:(busy:boolean)=>void}) {
+export function PhotoEditor({name,demo,childId,summary,detail,pin,onBusy,owner}:Props&{summary?:string;detail?:string;pin?:React.ReactNode;onBusy?:(busy:boolean)=>void}) {
   const portrait=usePortrait({name,demo,childId,owner});
   const mounted=React.useRef(true);
   React.useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false}},[]);
@@ -102,6 +102,7 @@ export function PhotoEditor({name,demo,childId,summary,pin,onBusy,owner}:Props&{
       </Pressable>
       <View style={{flex:1}}>
         {!!summary&&<Text style={{fontFamily:fonts.serif,fontSize:narrow?19:22,color:colors.ink}}>{summary}</Text>}
+        {!!detail&&<Text selectable style={{fontFamily:fonts.sans,fontSize:13,color:'#674d44',marginVertical:4}}>{detail}</Text>}
         <View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:6}}>
           <Pressable disabled={busy} accessibilityRole="button" onPress={choose} style={s.btn}>
             <Text style={[s.label,{color:accent()}]}>{busy?'Opening…':title}</Text>
@@ -115,7 +116,7 @@ export function PhotoEditor({name,demo,childId,summary,pin,onBusy,owner}:Props&{
       {pin}
     </View>
     <Text accessibilityLiveRegion="polite" style={[s.label,{marginTop:10,color:error?'#923b41':'#675249'}]}>
-      {error?'Couldn’t open this photo. Try another image.':'Your photo stays in this session only.'}
+      {error?'Couldn’t open this photo. Try another image.':detail?'Change your photo by tapping the camera.':'Tap the camera to choose a photo.'}
     </Text>
   </>;
 }

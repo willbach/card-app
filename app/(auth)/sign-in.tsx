@@ -94,7 +94,7 @@ export default function SignInScreen() {
   // Redirect to home if already signed in
   useEffect(() => {
     if (authLoaded && isSignedIn) {
-      router.replace('/(tabs)');
+      router.replace('/collection');
     }
   }, [authLoaded, isSignedIn, router]);
 
@@ -105,7 +105,7 @@ export default function SignInScreen() {
       const { createdSessionId, setActive } = await startAppleAuthenticationFlow();
       if (createdSessionId && setActive) {
         await setActive({ session: createdSessionId });
-        router.replace('/(tabs)');
+        router.replace('/collection');
       }
     } catch (err: any) {
       if (err.code==='ERR_REQUEST_CANCELED')return;
@@ -129,7 +129,7 @@ export default function SignInScreen() {
       });
       if (createdSessionId && setActive) {
         await setActive({ session: createdSessionId });
-        router.replace('/(tabs)');
+        router.replace('/collection');
       }
     } catch (err: any) {
       if (err.code==='ERR_REQUEST_CANCELED')return;
