@@ -93,6 +93,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(()=>{
     if(!isLoaded)return;
+    if(isSignedIn)void tracking.finish();
     const flush=()=>void tracking.sync(false,isSignedIn && userId?{id:userId,token:()=>getToken()}:undefined);
     flush();
     const subscription=AppState.addEventListener('change',state=>{if(state==='active')flush();});

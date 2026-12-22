@@ -118,3 +118,16 @@ export function validOutline(points:Point[]) {
   }
   return area>=.002;
 }
+
+// Keep the crease on the two opposite edges of the selected spread.
+// Use the original pixels for both page exports to avoid a second JPEG pass.
+export function fitCrease(frame:Point[],ends:Point[]|undefined,top:boolean) {
+  const edges=top?[[0,3],[1,2]]:[[0,1],[3,2]];
+  return {frame,ends:edges.map(([a,b],i)=>{
+    const start=frame[a], point=ends?.[i];
+    const dx=frame[b].x-start.x,dy=frame[b].y-start.y;
+    const fraction=point ? ((point.x-start.x)*dx+(point.y-start.y)*dy)/(dx*dx+dy*dy||1) : .5;
+    const t = fraction < .05 || fraction > .95 ? .5 : fraction;
+    return {x:start.x+t*dx,y:start.y+t*dy};
+  })};
+}

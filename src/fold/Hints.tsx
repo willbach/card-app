@@ -11,6 +11,8 @@ import {useBook} from './Drafts';
 import {hintHistory,spotlight} from './hintState';
 
 const tips={
+  sample:'Open this sample card and swipe left to turn the pages.',
+  demoAdd:'Tap + to scan a card or artwork.',
   home:'Save your first memory',
   scan:'Choose Greeting card to capture the cover and inside pages, or Artwork to save a drawing or painting.',
   cards:'Search by name, title or album. Use the filters to see just cards, artwork or favorites.',
@@ -24,6 +26,22 @@ const tips={
 };
 type Screen=keyof typeof tips;
 const history=hintHistory(AsyncStorage);
+export function useSampleWalkthrough(demo:boolean){
+  const [turned,setTurned]=useState<boolean|null>(null);
+  useEffect(()=>{
+    if(!demo)return;
+    let active=true;
+    void history.unseen('demo','turned').then(unseen=>{
+      if(active)setTurned(current=>current??!unseen);
+    });
+    return ()=>{active=false;};
+  },[demo]);
+  const complete=useCallback(()=>{
+    history.shown('demo','turned');
+    setTurned(true);
+  },[]);
+  return {turned,complete};
+}
 type Target={screen:Screen;view:View;message?:string;direct?:boolean};
 type Register=(target:Target|null)=>void;
 const Context=createContext<{screen:string;register:Register}|null>(null);
@@ -131,6 +149,8 @@ function HintOverlay({layout,dismiss,startScan}:{layout:Layout;dismiss:()=>void;
       {top:hole.top,height:hole.height,left:hole.left+hole.width,right:0},
     ]:[StyleSheet.absoluteFillObject]).map((area,i)=>
       <Pressable key={i} accessible={false} onPress={dismiss} style={[{position:'absolute'},area]}/>)}
+    {hole&&target.screen==='demoAdd'&&<Pressable accessibilityRole="button"
+      accessibilityLabel="Add a memory" style={[{position:'absolute'},hole]} onPress={startScan}/>}
     {direct?<>
       <View pointerEvents="none" style={[styles.position,{bottom:height-hole.top+14,left:hole.left,right:width-hole.left-hole.width}]}>
         <View style={[styles.pointer,{bottom:-6,backgroundColor:'white'}]}/>

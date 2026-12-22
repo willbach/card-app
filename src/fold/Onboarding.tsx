@@ -38,7 +38,7 @@ export default function Onboarding({account}:{account:(final:FinalStep|undefined
   },[stage]);
   function finish(step?:FinalStep){
     setForm({final:step});
-    void tracking.finish();
+    if(step)void tracking.finish();
     void tracking.sync(true);
   }
   if(stage==='returning')return <>{account(undefined)}</>;

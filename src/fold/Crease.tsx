@@ -4,7 +4,7 @@ import {Image} from 'expo-image';
 import Svg,{Line,Polygon} from 'react-native-svg';
 import {valid,type Point} from './cropEngine';
 import type {CapturedPhoto} from './Crop';
-import {translate} from './cropGeometry';
+import {fitCrease,translate} from './cropGeometry';
 import {accent} from './preferences';
 
 // Coordinates are normalized to the upright preview. Share both endpoints so
@@ -32,7 +32,7 @@ export default function Crease({guide,top,original,turns,box,change}:Props){
   const move=(start:Guide,i:number,dx:number,dy:number)=>{
     const clamp=(n:number)=>Math.min(1,Math.max(0,n));
     const ends=i===2?translate(start.ends,dx/w,dy/h):start.ends.map((p,j)=>i===j?{x:clamp(p.x+dx/w),y:clamp(p.y+dy/h)}:p);
-    const next={...start,ends};
+    const next=fitCrease(start.frame,ends,top);
     if(splitCorners(next,top).every(valid))change(next);
   };
   const drag=useRef({start:guide,i:0});

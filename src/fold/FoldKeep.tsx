@@ -1,5 +1,5 @@
 import {openedMemory} from './releasePrompts';
-import {HintTarget,HintLayer} from './Hints';
+import {HintTarget,HintLayer,useSampleWalkthrough} from './Hints';
 import {holdDemoScan} from './demoScan';
 import {byline,refreshArtists} from './artwork';
 import {EdgeBack} from './EdgeBack';
@@ -67,8 +67,8 @@ function Home({ cards, route, shelf }: { cards: Card[]; route: Navigate; shelf?:
   const { width, height } = useWindowDimensions();
   const size = Math.min(width, 480);
   const demo = cards.some(c=>c.sampleGroup);
-  const recent = demo ? cards.filter(c=>c.format==='top'||c.format==='folded').slice(0,3) : cards.slice(1,4);
-  const featured = cards[0];
+  const featured = (demo&&cards.find(c=>c.format==='folded'))||cards[0];
+  const recent = cards.filter(c=>c!==featured).slice(0,3);
   const featuredByline=featured&&(featured.format==='artwork'?byline(featured):cardByline(featured));
   const pending = cards.reduce((sum,c)=>sum+outstanding(c),0);
   const heroHeight = Math.min(size * 0.51, Math.max(height * 0.27, size * 0.4));
@@ -99,7 +99,7 @@ function Home({ cards, route, shelf }: { cards: Card[]; route: Navigate; shelf?:
         <Text adjustsFontSizeToFit numberOfLines={1} style={[s.heading, {fontSize:size*.085}]}>Good {greeting}{demo?', Justine':''}.</Text>
         <Text style={[s.byline, {fontSize:size*.0495}]}>Welcome back to your little collection of love.</Text>
       </View>
-      <View style={[s.featured, {minHeight:heroHeight}]}>
+      <HintTarget screen="sample" style={[s.featured, {minHeight:heroHeight}]}>
           <Image source={images.linen} style={[StyleSheet.absoluteFill, { borderRadius:18, opacity:0.36 }]} />
           <Pressable style={s.preview} accessibilityRole="button" accessibilityLabel={'Open memory, ' + featured.title} onPress={() => route('viewer', featured)}>
             <View style={[s.paper,{...fittedPhoto(featured.images[0],Math.min(size*.40,heroHeight*.95),heroHeight*.91),transform:[{rotate:'-8deg'}]}]}>
@@ -117,7 +117,7 @@ function Home({ cards, route, shelf }: { cards: Card[]; route: Navigate; shelf?:
             </Pressable>
             <EditDetails card={featured} press={()=>route('details',featured)} />
           </View>
-        </View>
+        </HintTarget>
       {!!recent.length&&<View>
         <Text style={[s.heading,{fontSize:size*.066,marginBottom:10}]}>Recently added</Text>
         <View style={[s.row,{gap:size*.026,alignItems:'flex-end'}]}>
@@ -161,7 +161,7 @@ function Tabs({ current, route, demo }: { current: string; route: Navigate; demo
       </>}
     </Pressable>;
     return demo&&name==='scan'&&current==='home'
-      ? <HintTarget key={name} screen="home" style={{flex:1}}>{tab}</HintTarget>
+      ? <HintTarget key={name} screen="demoAdd" style={{flex:1}}>{tab}</HintTarget>
       : tab;
   })}</View>;
 }
@@ -180,6 +180,8 @@ export default function FoldKeep({ start = "home",scope, session, sample }: { st
 function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:string;session?:string;start?:string;demoTab?:string;exit?:(scan:boolean)=>void}) {
   const admin=useAdminTools();
   const guest=!!demoTab&&!admin;
+  const {turned,complete}=useSampleWalkthrough(!!demoTab);
+  const [teaching,setTeaching]=useState(false);
   const [preview,setPreview]=useState('');
   const [scanBackground,setScanBackground]=useState('');
   const [draftId,setDraftId]=useState<string>();
@@ -229,6 +231,7 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
       setScanId(args.id);
     } else if (next==='viewer' && typeof args==='object') {
       if(!demoTab)openedMemory();
+      setTeaching(!!demoTab&&turned!==true&&args.format!=='artwork');
       setReturnViewer(false);
       showGallery(gallery?.filter(c=>c.format==='artwork').map(c=>c.id));
       setViewing(args);
@@ -264,6 +267,9 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
   const showViewer=!!viewedCard&&!returnViewer;
   const showEditor=!!editing&&!showViewer&&!scanCard;
   const showBase=!showViewer&&!editing&&!scanCard;
+  const homeHint=turned===null?'':turned?'demoAdd':'sample';
+  const hintScreen=scanCard?'':showViewer?(teaching?'':'viewer'):showEditor?'details':
+    demoTab&&name==='home'?homeHint:name;
   const active = name==='people'||name==='cards'||name==='albums'?name:'home';
   return <DraftProvider scope={demoTab?'preview':scope}><PersonPhotoProvider demo={!!demoTab}><PlannerProvider scope={scope} demo={!!demoTab}><CoverProvider renamed={(id,name)=>setCards(old=>old.map(card=>
         card.format==='artwork'?refreshArtists(card,key=>key===id?name:undefined):!card.sent&&card.recipientChildId===id?{...card,recipient:name}:card))} add={name=>setAlbums(old=>old.includes(name)?old:[...old,name])}>
@@ -271,11 +277,11 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
       <AlbumNames.Provider value={albums}>
       {admin&&preview?<Collection demoTab={preview} exit={scan=>{setPreview('');if(scan)setScreen({name:'scan'});}}/>:<>
       <HintLayer scope={demoTab?'demo':scope} startScan={()=>route('scan')}
-        screen={scanCard?'':showViewer?'viewer':showEditor?'details':name}>
+        screen={hintScreen}>
       <SafeAreaView style={[s.safe,!!scanBackground&&{backgroundColor:scanBackground}]}>
-      {exit&&name!=='scan'&&<Pressable style={[s.banner,s.row,{justifyContent:'center',gap:20,minHeight:44}]}
-        accessibilityRole="button" accessibilityLabel="Exit demo" onPress={()=>exit(false)}>
-        <Text style={s.label}>Demo collection</Text><Text style={[s.label,{color:color()}]}>Exit demo ×</Text>
+      {exit&&name!=='scan'&&<Pressable style={[s.banner,{minHeight:44}]}
+        accessibilityRole="button" accessibilityLabel={guest?"Exit demo to create your account":"Exit demo"} onPress={()=>exit(false)}>
+        <Text style={s.label}>Sample collection</Text><Text style={[s.label,{color:color(),textAlign:'center'}]}>{guest?'Exit demo to create your account':'Exit demo'}</Text>
       </Pressable>}
       <EdgeBack enabled={showBase&&(name!=='home'||!!exit)}
         back={()=>name==='home'?exit?.(false):route('home')}
@@ -305,6 +311,7 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
       {showViewer && <Viewer key={viewedCard.id+':'+viewedCard.images.length} card={viewedCard}
         gallery={!editing&&name!=='details'&&viewedCard.format==='artwork'?
           (galleryIds?.map(id=>cards.find(c=>c.id===id)).filter((c):c is Card=>!!c)??cards.filter(c=>c.format==='artwork')):undefined}
+        onPageTurn={teaching?complete:undefined}
         changeArtwork={setViewing}
         suspended={!!scanCard}
         onScans={()=>setScanId(viewedCard.id)}

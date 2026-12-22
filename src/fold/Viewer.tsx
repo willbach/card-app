@@ -114,9 +114,10 @@ export default function Viewer({
   onClose,
   onEdit,
   onScans,
-  gallery,changeArtwork,
+  gallery,changeArtwork,onPageTurn,
   suspended,
 }: {
+  onPageTurn?:()=>void;
   gallery?:Card[];changeArtwork?:(card:Card)=>void;
   onScans?:()=>void;
   suspended:boolean;
@@ -147,6 +148,9 @@ export default function Viewer({
     visible=group(page,interiorEnd,wide&&!art,folded),
     spread = visible.length===2,
     destination=group(turn.to,interiorEnd,wide&&!art,folded);
+  useEffect(()=>{
+    if(page>0&&!suspended)onPageTurn?.();
+  },[page,suspended,onPageTurn]);
   const ratios=useMemo(()=>card.images.map(image=>photoRatio(image)),[card.images]);
   const ratio=(i:number)=>ratios[two&&i===3?1:i];
   // Use one physical height for a side-by-side spread, or one width for
@@ -500,7 +504,8 @@ export default function Viewer({
               </ScrollView>
               {!compact && !atEnd && (
                 <Text style={s.hint}>
-                  {spread ? 'Tap a page to zoom' : inner(page)
+                  {onPageTurn&&page===0 ? (top?'Swipe up to open the card':'Swipe left to open the card') :
+                    spread ? 'Tap a page to zoom' : inner(page)
                     ? 'Tap to zoom'
                     : two
                       ? 'Swipe to flip'

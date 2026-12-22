@@ -19,6 +19,8 @@ type Props={
   label:string;
   turns:number;
   previous?:CropEdit;
+  spreadFrame?:Point[];
+  applyFrame?:(frame:Point[])=>void;
   review?:{rotate:()=>void;undoDelete?:()=>void};
   cancel:()=>void;
   apply:(edit?:CropEdit)=>void;
@@ -123,13 +125,13 @@ function Grip({index,point,move,begin,selected,insert}:{insert?:()=>void;selecte
   </View>;
 }
 
-export default function Crop({original,label,turns,previous,cancel,apply,review,artwork=false}:Props) {
+export default function Crop({original,label,turns,previous,spreadFrame,applyFrame,cancel,apply,review,artwork=false}:Props) {
   const viewport=useWindowDimensions();
   const compact=viewport.height<500;
   const inline=compact&&viewport.width>=520;
   const [space,measure]=useState({width:0,height:0});
   const [ratio,setRatio]=useState(0);
-  const [points,set]=useState(turn(previous?.points??full,turns));
+  const [points,set]=useState(spreadFrame??turn(previous?.points??full,turns));
   const [tracing,setTracing]=useState(artwork&&!!previous?.outline);
   const [outline,setOutline]=useState(()=>rotateOutline(previous?.outline??[],turns));
   const [selected,select]=useState<number|null>(null);
@@ -167,7 +169,7 @@ export default function Crop({original,label,turns,previous,cancel,apply,review,
         if(edges) {
           setCrease(crease);
           suggest(edges);
-          if(!previous)set(edges);
+          if(!previous&&!spreadFrame)set(edges);
         }
       } catch {
         if(!active)return;
@@ -181,7 +183,7 @@ export default function Crop({original,label,turns,previous,cancel,apply,review,
     };
     const timer=setTimeout(run,40);
     return ()=>{clearTimeout(timer);active=false;alive.current=false;};
-  },[original,initialTurns,previous,hint,reviewing]);
+  },[original,initialTurns,previous,spreadFrame,hint,reviewing]);
 
   const width=Math.max(0,Math.min(space.width-52,(space.height-52)*ratio));
   const height=ratio?width/ratio:0;
@@ -245,6 +247,7 @@ export default function Crop({original,label,turns,previous,cancel,apply,review,
   const seam=hint==='left'?1:hint==='top'?2:hint==='right'?3:0;
   async function commit() {
     if(locked.current||!ratio||loading)return;
+    if(applyFrame){applyFrame(points);return;}
     if(tracing&&!validOutline(outline)){warn('Adjust the outline before saving.');return;}
     if(!tracing&&points.every((p,i)=>p.x===full[i].x&&p.y===full[i].y)){apply();return;}
     locked.current=true;
@@ -332,7 +335,7 @@ export default function Crop({original,label,turns,previous,cancel,apply,review,
         'Drag a corner to resize, or drag inside to move.':
         hint&&!crease?'Check the fold. Drag the corners to fit the '+hint+' page.':
         review&&auto?'Adjust the corners, then tap “Use photo” to straighten the artwork.':
-        auto||previous?'Drag the corners or move the selection.':'No clear edges found. Drag the corners by hand.')}
+        auto||previous||spreadFrame?'Drag the corners or move the selection.':'No clear edges found. Drag the corners by hand.')}
     </Text>
     <View style={[s.row,{justifyContent:'center',gap:inline||review?2:12}]}>
       {inline&&selector}

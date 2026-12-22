@@ -2,7 +2,7 @@ import engine from '../src/fold/cropEngine.js';
 // Run with Node 22.18+ using node --test tests/crop-geometry.test.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {orient, resize, translate, nearestEdge, rotateOutline, validOutline} from '../src/fold/cropGeometry.ts';
+import {fitCrease, orient, resize, translate, nearestEdge, rotateOutline, validOutline} from '../src/fold/cropGeometry.ts';
 
 const original=[{x:.15,y:.09},{x:.85,y:.16},{x:.76,y:.87},{x:.09,y:.75}];
 const width=420,height=300;
@@ -125,4 +125,25 @@ test('perspective correction uses the original anchors and includes points beyon
   const cropped=engine.rectify(data,300,250,frame,2200,inset);
   assert.equal(cropped.width,151);
   assert.equal(cropped.height,126);
+});
+
+test('whole-spread crops keep both crease endpoints on the selected edges',()=>{
+  for(const top of [true,false]){
+    const ends=top?[{x:0,y:.48},{x:1,y:.59}]:[{x:.41,y:0},{x:.62,y:1}];
+    const guide=fitCrease(original,ends,top);
+    assert.deepEqual(guide.frame,original);
+    const pairs=top?[[0,3],[1,2]]:[[0,1],[3,2]];
+    pairs.forEach(([a,b],i)=>{
+      const p=guide.ends[i],u=original[a],v=original[b];
+      close((p.x-u.x)*(v.y-u.y),(p.y-u.y)*(v.x-u.x));
+      const axis=top?'y':'x';
+      assert.ok(u[axis]<p[axis]&&p[axis]<v[axis]);
+    });
+    const reset=fitCrease(original,undefined,top);
+    pairs.forEach(([a,b],i)=>{
+      for(const axis of ['x','y'])close(reset.ends[i][axis],(original[a][axis]+original[b][axis])/2);
+    });
+    const reopened=fitCrease(original,guide.ends,top);
+    reopened.ends.forEach((p,i)=>{close(p.x,guide.ends[i].x);close(p.y,guide.ends[i].y)});
+  }
 });

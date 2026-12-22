@@ -35,7 +35,7 @@ import * as Files from 'expo-file-system/legacy';
 import { Ionicons } from '@expo/vector-icons';
 import { normalizeSenders, cardByline } from './senders';
 import ReviewPhoto from './ReviewPhoto';
-import {insideHint} from './cropGeometry';
+import {fitCrease,insideHint} from './cropGeometry';
 import Crease, {centered} from './Crease';
 import Crop, {detectInside,detectPair,cropPair,type CapturedPhoto,type CropEdit} from './Crop';
 import EditDetails from './EditDetails';
@@ -696,8 +696,15 @@ export default function Scanner({
       cancel={rejectPhoto} apply={acceptPhoto}/>
   </>;
   if(checking!==null&&pending)return <Crop original={pending.original} turns={photoTurns}
+    spreadFrame={split&&!pending.pair?pending.guide?.frame:undefined}
+    applyFrame={split&&!pending.pair?frame=>{
+      const guide=fitCrease(frame,(pending.guide??centered(vertical)).ends,vertical);
+      verify({...pending,guide,suggestion:fitCrease(frame,pending.automatic?pending.suggestion?.ends:undefined,vertical),automatic:false});
+      setNotice('Adjust the crease, then split the pages.');
+      check(null);
+    }:undefined}
     previous={pending.pair?pending.pair[checking]:pending.edit}
-    label={pending.pair?labels[checking+1]:target} cancel={()=>check(null)} apply={edit=>{
+    label={pending.pair?labels[checking+1]:split?'Both inside pages':target} cancel={()=>check(null)} apply={edit=>{
       if(pending.pair){
         const pair:[CropEdit,CropEdit]=[...pending.pair];
         // Full photo clears this half's crop without changing the other half.
@@ -821,7 +828,7 @@ export default function Scanner({
           </Pressable>)}
         </View>}
         {(!!pending||deleting)&&<View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'center',alignItems:'center',gap:6}}>
-          {pending&&!split&&pending.confirmed&&<Pressable disabled={busy} style={s.rotateControl}
+          {pending&&!pending.pair&&<Pressable disabled={busy} style={s.rotateControl}
             accessibilityRole="button" onPress={()=>check(0)}>
             <Ionicons name="crop-outline" size={19} color={colors.ink}/>
             <Text style={s.text}>{pending.edit?'Edit crop':'Crop'}</Text>
@@ -842,7 +849,7 @@ export default function Scanner({
         </View>}
         {pending&&split&&<Text style={[s.light,{paddingHorizontal:10}]} accessibilityLiveRegion="polite">
           {busy?'Checking the fold…':pending.pair?'Tap either page to adjust its crop.':
-            notice||((pending.suggestion?'Fold found. ':'Line starts in the middle. ')+'Drag the line or either end to the crease.')}
+            notice||((pending.automatic?'Fold found. ':'')+'Drag the line or either end to the crease.')}
         </Text>}
         {pending&&hint&&!split&&<View style={[s.line,{paddingHorizontal:10}]}>
           <Text style={[s.light,{flex:1,fontSize:14}]} accessibilityLiveRegion="polite">

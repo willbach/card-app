@@ -66,6 +66,10 @@ const assert=require('node:assert/strict');
       await page.waitForFunction(expected=>window.last===expected,'foldkeep:account:'+order.length+':#9e5259');
       if(v==='B')await swipeBack();
       await step('welcome');
+      await click('skip');
+      await page.waitForFunction(()=>window.last==='foldkeep:login');
+      // Closing the native login overlay must reveal the same, live welcome step.
+      await step('welcome');
       await click('next');
       await step('intro0');
       assert.equal(await root.evaluate(()=>window.backState),'nested');

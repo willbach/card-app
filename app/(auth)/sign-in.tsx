@@ -1,7 +1,7 @@
 import {activateWithDemoScan,holdDemoScan,readDemoScan,subscribeDemoScan} from '../../src/fold/demoScan';
 import {withPromotion} from '../../src/fold/promotions';
 import {signInMessage} from '../../src/lib/userErrors';
-import {useAndroidBack} from '../../src/fold/useAndroidBack';
+import {EdgeBack} from '../../src/fold/EdgeBack';
 import {activateWithAlbumChoice,albumReturnUrl,type FinalStep} from '../../src/fold/tourMessage';
 import Onboarding from '../../src/fold/Onboarding';
 import React, { useState, useCallback } from 'react';
@@ -119,7 +119,7 @@ function AccountScreen({final,previous}:{final?:FinalStep;previous?:()=>void}) {
       {text:'Discard',style:'destructive',onPress:()=>holdDemoScan()},
     ]);
   };
-  useAndroidBack(()=>{
+  const back=()=>{
     if(isLoading)return true;
     if(showEmailInput){
       setError(null);
@@ -137,7 +137,7 @@ function AccountScreen({final,previous}:{final?:FinalStep;previous?:()=>void}) {
     if(!previous)return false;
     previous();
     return true;
-  });
+  };
 
   const activate=useCallback((session:string,start:()=>Promise<unknown>)=>
     activateWithAlbumChoice(session,final?.childAlbums,
@@ -230,7 +230,13 @@ function AccountScreen({final,previous}:{final?:FinalStep;previous?:()=>void}) {
   }
 
   return (
+    <EdgeBack style={{flex:1}} enabled={!!previous||!!scan||showEmailInput||isLoading} back={back}>
     <SafeAreaView style={styles.container}>
+      {previous&&!scan&&<Pressable accessibilityRole="button" disabled={isLoading}
+        onPress={back} style={{alignSelf:'flex-start',flexDirection:'row',alignItems:'center',paddingHorizontal:16,minHeight:44}}>
+        <Ionicons name="chevron-back" size={22} color={styles.footerLink.color}/>
+        <Text style={styles.footerLink}>Back</Text>
+      </Pressable>}
       {final&&<View accessible accessibilityRole="progressbar" accessibilityLabel="Onboarding"
         accessibilityValue={{min:1,max:final.count,now:final.count,text:`Step ${final.count} of ${final.count}`}}
         style={{flexDirection:'row',alignItems:'center',justifyContent:'center',height:44,marginTop:9,gap:7}}>
@@ -322,7 +328,12 @@ function AccountScreen({final,previous}:{final?:FinalStep;previous?:()=>void}) {
 
             {scan?<Pressable accessibilityRole="button" disabled={isLoading} onPress={discardScan}>
               <Text style={[styles.footerLink,{textAlign:'center',padding:12}]}>Discard unsaved scan</Text>
-            </Pressable>:<Pressable accessibilityRole="button" disabled={isLoading} onPress={()=>router.push('/demo')}>
+            </Pressable>:<Pressable accessibilityRole="button" disabled={isLoading} onPress={()=>{
+              setMode('register');
+              setShowEmailInput(false);
+              setPassword('');setCode('');setVerifying(false);setUsePassword(false);setError(null);
+              router.push('/demo');
+            }}>
               <Text style={[styles.footerLink,{textAlign:'center',padding:12}]}>Explore the sample collection</Text>
             </Pressable>}
             <View style={styles.termsSection}>
@@ -336,6 +347,7 @@ function AccountScreen({final,previous}:{final?:FinalStep;previous?:()=>void}) {
         </ScrollView>
       </PageContainer>
     </SafeAreaView>
+    </EdgeBack>
   );
 }
 
