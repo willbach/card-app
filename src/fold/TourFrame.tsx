@@ -1,3 +1,6 @@
+import {paywall,sandboxTour} from './paywall';
+import {compareTours} from '../lib/tourTracking';
+import {Platform} from 'react-native';
 import {EdgeBack} from './EdgeBack';
 import React from 'react';
 import {WebView} from 'react-native-webview';
@@ -5,7 +8,8 @@ import {WebView} from 'react-native-webview';
 import {receiveTourMessage,type TourProps} from './tourMessage';
 
 export default function TourFrame(props:TourProps) {
-  const {html}=props;
+  const source=React.useMemo(()=>({html:props.html.replace('__STORE_MODE__',
+    sandboxTour?'sandbox':compareTours?'preview':Platform.OS==='ios'?'live':'off')}),[props.html]);
   const ref=React.useRef<WebView>(null);
   const [nested,setNested]=React.useState(false);
   const previous=()=>{
@@ -14,7 +18,7 @@ export default function TourFrame(props:TourProps) {
   };
   return <EdgeBack style={{flex:1}} enabled={!props.hidden&&(nested||!!props.onRootBack)} back={previous}>
     <WebView ref={ref}
-      source={{html}}
+      source={source}
       style={{flex:1, backgroundColor:'#fcf6ef'}}
       originWhitelist={['*']}
       onShouldStartLoadWithRequest={({url})=>url==='about:blank'}
@@ -23,7 +27,11 @@ export default function TourFrame(props:TourProps) {
       incognito
       onMessage={({nativeEvent:{data}})=>{
         if(data==='root'||data==='nested')setNested(data==='nested');
-        else if(!props.hidden)receiveTourMessage(data,props);
+        else if(!props.hidden&&data.startsWith('store:')){
+          void paywall(data.slice(6)).then(result=>{
+            ref.current?.injectJavaScript('window.foldStoreReply('+JSON.stringify(result)+');true;');
+          }).catch(()=>{});
+        }else if(!props.hidden)receiveTourMessage(data,props);
       }}
     />
   </EdgeBack>;

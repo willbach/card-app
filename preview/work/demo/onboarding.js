@@ -20,7 +20,7 @@ const head=(title,body='')=>'<div class="obHead"><h2>'+title+'</h2>'+(body?'<p>'
 const note=t=>'<small class="obNote">'+t+'</small>'
 const brand='<div class="obBrand">Fold <i>&amp;</i> Keep</div>'
 const mark='<img class="obMark" src="mark.jpg" alt="">'
-const art='<div class="welcomeArt" aria-hidden="true"><div class="backLetter"></div><div class="botanical"></div><div class="flowerCard"></div><div class="envelope"><i></i><b></b><span>♥</span></div></div>'
+const art='<div class="welcomeArt" aria-hidden="true"><div class="backLetter"></div><img class="obRainbow" alt="" src="rainbow.jpg"><div class="flowerCard"></div><div class="envelope"><i></i><b></b><span>♥</span></div></div>'
 const pick=(a,t,on,sub='')=>btn(a,'<span>'+t+(sub?'<small>'+sub+'</small>':'')+'</span><b>'+glyph('check')+'</b>','obPick','aria-pressed="'+on+'"')
 const row=(icon,title,sub)=>'<div class="obRow">'+glyph(icon)+'<div><strong>'+title+'</strong><p>'+sub+'</p></div></div>'
 const styles=document.createElement('style')
@@ -58,12 +58,18 @@ styles.textContent=`
 #fkOnboarding .obSecond{background:#fffcf788;border:1px solid #c9ab9a;color:var(--accent-deep);margin-top:5px}
 #fkOnboarding .obLink{color:var(--accent-deep);font-size:.9em;font-weight:600;align-self:center}
 #fkOnboarding .obTop .obLink{font-size:1em}
+#fkOnboarding [data-ob=createAccount]{white-space:nowrap}
+@container (max-width:380px){
+ #fkOnboarding[data-step=welcome] .obDots{gap:4px}
+ #fkOnboarding[data-step=welcome] .obDots span:not([aria-current]){width:5px;height:5px}
+}
 #fkOnboarding .obMark{align-self:center;width:clamp(44px,9dvh,84px);height:auto;mix-blend-mode:multiply;mask-image:radial-gradient(ellipse,#000 47%,#000b 62%,transparent 75%)}
 #fkOnboarding .welcomeArt{width:min(87cqw,38dvh);align-self:center}
 #fkOnboarding .obWelcome{display:grid;justify-items:center;gap:5px}
 #fkOnboarding .obWelcome .obBrand{font-size:clamp(41px,15cqw,64px)}
 #fkOnboarding .obWelcome .obMark{width:clamp(50px,9dvh,92px)}
-#fkOnboarding .obTag{font:550 clamp(26px,8.75cqw,36px)/1.08 var(--serif);letter-spacing:-.026em}
+#fkOnboarding .obRainbow{position:absolute;width:69%;right:-2%;top:10%;transform:rotate(12deg);box-shadow:0 6px 12px #42241142}
+#fkOnboarding .obTag{font:550 clamp(24px,7cqw,32px)/1.08 var(--serif);letter-spacing:-.026em}
 #fkOnboarding .obTag i{color:#9e5259}
 #fkOnboarding .obGroup{display:grid;gap:8px}
 #fkOnboarding .obPick{display:flex;justify-content:space-between;text-align:left;background:#fffdfa;border:1px solid #e6d6c9;border-radius:15px;min-height:52px;padding:11px 14px;gap:10px;font-size:.94em}
@@ -77,15 +83,13 @@ styles.textContent=`
 #fkOnboarding .obRow svg{width:24px;color:var(--accent);margin-top:2px}
 #fkOnboarding .obRow p{margin-top:4px;font-size:.87em}
 #fkOnboarding .obRow strong{font-weight:650}
-#fkOnboarding .obReviews{display:grid;gap:14px}
+#fkOnboarding .obReviews{flex:none;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 #fkOnboarding .obReviews figure{margin:0;display:flex;align-items:center;text-align:left;gap:18px;padding:16px 18px;background:#fffaf3;border:1px solid #e8d7c6;box-shadow:0 3px 6px #603c240a;border-radius:10px}
 #fkOnboarding .obReviews img{width:clamp(44px,14cqw,65px);aspect-ratio:3/4;object-fit:cover;box-shadow:0 2px 6px #603c2433;transform:rotate(-6deg)}
 #fkOnboarding .obReviews figure:nth-child(even) img{transform:rotate(5deg)}
 #fkOnboarding .obReviews figure>div{flex:1;min-width:0;overflow-wrap:anywhere}
 #fkOnboarding .obReviews blockquote{margin:0 0 8px;font:550 1.25em/1.2 var(--serif)}
 #fkOnboarding .obReviews figcaption{font-size:.82em;font-weight:600;color:var(--accent-deep)}
-#fkOnboarding .obLines{height:6px;border-radius:5px;margin:12px 0 14px;background:#eedfd1}
-#fkOnboarding .obLines:after{content:'';display:block;width:68%;height:100%;border-radius:inherit;background:inherit;transform:translateY(14px)}
 #fkOnboarding .obLetter{padding:clamp(19px,6cqw,35px);background:#fffaf0;border:1px solid #eadbca;border-radius:4px;box-shadow:0 6px 12px #73402a14;position:relative;text-align:left}
 #fkOnboarding .obLetter p{font:550 clamp(20px,6.4cqw,26px)/1.26 var(--serif);color:var(--ink)}
 #fkOnboarding .obLetter p+p{margin-top:.7em}
@@ -115,7 +119,9 @@ styles.textContent=`
 #fkOnboarding .obPlan{padding:18px 10px;border:1px solid #d4b895;border-radius:16px;background:#fffcf6;display:grid;gap:6px}
 #fkOnboarding .obPlan strong{font:600 clamp(24px,8cqw,36px)/1.1 var(--serif)}
 #fkOnboarding .obSample{align-self:center;padding:0;min-height:0;box-shadow:0 6px 16px #542a2229;border-radius:3px;transform:rotate(-4deg);margin:7px 0}
-#fkOnboarding .obSample img{height:min(38dvh,82cqw);display:block}
+#fkOnboarding .obSample img{height:min(32dvh,70cqw);display:block}
+#fkOnboarding .obSample.drawing img{height:auto;width:min(78cqw,45dvh)}
+#fkOnboarding .obStill.obTwo img:last-child[src="rainbow.jpg"],#fkOnboarding[data-step=intro0] .obStill.obTwo img:last-child{height:auto;width:64%;top:24%;left:45%}
 #fkOnboarding .obError{font-size:.89em;color:#9b3233}
 @media(max-height:735px){
  #fkOnboarding[data-step=trial] .obMark,#fkOnboarding[data-step=trial] .obHead p{display:none}
@@ -166,9 +172,85 @@ function mount(options,initial='welcome'){
   childrenEnabled:prefs.childrenEnabled??!!window.hasChildren?.(),children:options.openAccount?[]:[''],albums:[],scope:false,
   quantity:'',batchInterest:false,source:''
  }
+ const storeMode=options.storeMode
+ const hasStore=storeMode==='sandbox'||storeMode==='live'||storeMode==='preview'
+ let offer='annual',promo='',price='',request=0,busy=false,storeError=''
+ function closePromo(){
+  const dialog=root.querySelector('.obPromo')
+  if(!dialog)return false
+  request++
+  busy=false
+  dialog.close()
+  dialog.remove()
+  root.querySelector('[data-ob=usePromo]')?.focus({preventScroll:true})
+  return true
+ }
+ function openPromo(){
+  if(busy||current!=='trial'||root.querySelector('.obPromo'))return
+  const dialog=document.createElement('dialog')
+  dialog.className='obPromo'
+  dialog.setAttribute('aria-labelledby','promoTitle')
+  dialog.innerHTML='<h2 id="promoTitle">Use a promo</h2>'+
+   '<label for="obPromo">Enter your six-digit code</label>'+
+   '<input id="obPromo" inputmode="numeric" maxlength="6" autocomplete="off" enterkeyhint="done" aria-describedby="promoError" autofocus>'+
+   '<div class="obError" id="promoError" role="alert"></div>'+
+   btn('apply','Apply code')+small('closePromo','Cancel')
+  dialog.oncancel=e=>{e.preventDefault();closePromo()}
+  root.appendChild(dialog)
+  dialog.showModal()
+  dialog.querySelector('input').focus()
+ }
+ function sendStore(action){
+  if(busy||current!=='trial')return
+  const dialog=root.querySelector('.obPromo')
+  const field=dialog?.querySelector('input')
+  const apply=dialog?.querySelector('[data-ob=apply]')
+  const code=action==='apply'?field.value.trim():promo
+  if(action==='apply'&&!/^\d{6}$/.test(code)){
+   dialog.querySelector('.obError').textContent='Enter a six-digit promo code.'
+   field.focus()
+   return
+  }
+  const id=++request
+  busy=true
+  storeError=''
+  window.foldStoreReply=result=>{
+   if(result.id!==id||request!==id||current!=='trial')return
+   busy=false
+   if(dialog){
+    if(!result.offer){
+     field.readOnly=apply.disabled=false
+     apply.textContent='Apply code'
+     dialog.querySelector('.obError').textContent=result.error||'Please try again.'
+     field.focus()
+     return
+    }
+    closePromo()
+   }
+   if(result.done){
+    if(action==='restore'){promo=price='';offer='annual'}
+    render()
+    return next()
+   }
+   if(result.offer){
+    promo=code
+    offer=result.offer
+    price=result.price||''
+   }
+   storeError=result.error||''
+   render()
+  }
+  if(dialog){
+   field.readOnly=apply.disabled=true
+   apply.textContent='Checking…'
+   dialog.querySelector('.obError').textContent=''
+  }else render()
+  window.ReactNativeWebView.postMessage('store:'+JSON.stringify({id,action,code,price}))
+ }
  let current=initial,history=[],nameEdited=false,changedKids=false,trialPassed=false,sampleSeen=false
- const why=[['clutter','Make space at home'],['handwriting','Keep their handwriting'],['moving','Take memories on a move'],['children','Save my children’s cards'],['grief','Remember someone I miss'],['sending','Stay in touch with people'],['love','I just love cards']]
- const whose=[['me','My own'],['children','My children’s']]
+ const why=[['clutter','Make space at home'],['handwriting','Keep their handwriting'],['artwork','Save my children’s artwork'],['moving','Take memories on a move'],['children','Organize family memories'],['grief','Remember someone I miss'],['sending','Stay in touch with people'],['love','Keep special cards and letters']]
+ const whose=[['me','My cards'],['children','My children’s cards'],['artwork','My children’s artwork']]
+ let showDrawing=false
  if(!options.openAccount)whose.push(['family','My family’s'],['other','Someone else’s'],['unsure','I’m not sure yet'])
  const interests=[['birthdays','Birthday cards'],['christmas','Christmas cards'],['thank','Thank-you notes']]
  const quantity=[['one','A few cards'],['some','A small stack'],['many','A box or more'],['none','I’m just looking']]
@@ -184,19 +266,19 @@ function mount(options,initial='welcome'){
  const personalize=()=>state.motivations.includes('grief')?'Keep their words close.':state.motivations.includes('children')?'Keep the stories they’ll grow into.':sending()?'A little help staying in touch.':'A place for your memories.'
  const illustration=(a,b,c)=>'<div aria-hidden="true" class="obStill '+(!c?'obTwo':'')+'"><img src="'+a+'" alt=""><img src="'+b+'" alt="">'+(c?'<img src="'+c+'" alt="">':'')+'</div>'
  const intros=[
-  [illustration('anna.jpg','james.jpg','sophie.jpg'),'Less clutter.<br><i>All the memories.</i>','Keep the birthday cards, invitations and little notes you love, even when the box has to go.'],
+  [illustration('sophie.jpg','rainbow.jpg'),'Some things are too<br><i>special to throw away.</i>','Keep the handwriting in a birthday card and the colors of a first drawing.'],
   [illustration('left.jpg','right.jpg'),'Their words, in<br><i>their own hand.</i>','Photograph each side, then swipe to open a card and zoom in on every little detail.'],
   [illustration('birthday-left.jpg','note-sophie.jpg'),'A little thought<br><i>goes a long way.</i>','Keep track of thank-you notes, birthdays and the people you want to send a card to.']
  ]
- const reviews=options.reviews||[]
- const showReviews=variant==='B'&&options.openAccount&&(reviews.length||options.previewReviews)
+ const reviews=(options.reviews||[]).slice(0,5)
+ const showReviews=options.openAccount&&reviews.length>=3
  const steps=()=>{
   const setup=options.openAccount
    ? ['welcome','intro0','founder','name','why','whose','albums']
    : ['welcome','intro0','intro1','intro2','founder','route',
       ...(state.guide==='guided'?['name','why','whose',third(),...(third()==='albums'?[]:['albums'])]:[])]
-  const showExample = variant!=='B' || !options.openAccount
-  return [...setup,...(showExample?['example']:[]),...(showReviews?['reviews']:[]),...(variant==='B'?['trial']:['privacy']),'account','ready']
+  const ending=variant==='B'?['trial']:variant==='C'?['privacy']:[]
+  return [...setup,'example',...(showReviews?['reviews']:[]),...ending,'account','ready']
  }
  function close(){
   if(!root.isConnected)return
@@ -208,22 +290,29 @@ function mount(options,initial='welcome'){
  function go(step){
   history.push(current);current=step;render()
  }
+ function createAccount(shortcut){
+  const step='account:'+(steps().indexOf('account')+1)+':'+palette[state.accent][1]
+  const prefix=current==='trial'&&promo?'promo:'+promo+':':''
+  // A shortcut skips the survey. Leave existing album preferences alone.
+  if(shortcut)return options.openAccount(prefix+step)
+  const wantsChildren=state.motivations.includes('artwork')||state.recipients.some(k=>k==='children'||k==='artwork')
+  const childAlbums=wantsChildren?'children':'own'
+  return options.openAccount(prefix+step+':'+childAlbums+(state.albums.length?':'+state.albums.join('|'):''))
+ }
  function next(){
   if(options.openAccount&&current==='name'&&!state.firstName.trim())return
   const order=steps()
   const target=order[order.indexOf(current)+1]||'ready'
   // The Expo app owns real credentials. Never open the simulated account page there.
-  if(target==='account' && options.openAccount){
-   const profiles=names()
-   const step='account:'+(order.indexOf(target)+1)+':'+palette[state.accent][1]
-   return options.openAccount(profiles.length?step+':'+JSON.stringify(profiles):step)
-  }
+  if(target==='account' && options.openAccount)return createAccount(history[history.length-1]==='welcome')
   go(target)
  }
  function back(){
   if(root.hidden||!root.isConnected)return false
+  if(closePromo())return true
   if(current==='discovery'){dismissSurvey();return true}
   if(initial==='trial'){finish(options.cancel);return true}
+  if(current==='trial'){request++;busy=false;storeError=''}
   if(history.length){current=history.pop();render()}
   else finish(options.skip)
   return true
@@ -231,9 +320,9 @@ function mount(options,initial='welcome'){
  function keys(e){
   if(root.hidden)return
   if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();back()}
-  else if(e.key==='Enter'&&e.target.matches('input')){e.preventDefault();root.querySelector('[data-ob=next]')?.click()}
+  else if(e.key==='Enter'&&e.target.matches('input')){e.preventDefault();root.querySelector(e.target.id==='obPromo'?'[data-ob=apply]':'[data-ob=next]')?.click()}
   else if(e.key==='Tab'){
-   const els=root.querySelectorAll('button:not(:disabled),input')
+   const els=(root.querySelector('.obPromo')||root).querySelectorAll('button:not(:disabled),input')
    if(e.target===els[0]&&e.shiftKey){e.preventDefault();els[els.length-1]?.focus()}
    if(e.target===els[els.length-1]&&!e.shiftKey){e.preventDefault();els[0]?.focus()}
   }
@@ -256,11 +345,11 @@ function mount(options,initial='welcome'){
   switch(current){
    case 'welcome':
     topLeft='<span></span>';middle='<span></span>';topRight=options.replay?small('skip','Exit setup'):'<span></span>'
-    body='<div class="obWelcome">'+mark+brand+'</div>'+art+'<div class="obTag">A lifetime of cards,<br><i>always with you.</i></div>'
+    body='<div class="obWelcome">'+mark+brand+'</div>'+art+'<div class="obTag">A lifetime of little memories,<br><i>always with you.</i></div>'
     footer=btn('next','Get started '+glyph('next'))+small('skip',options.replay?'Return to Settings':'Skip setup and open my collection')
     break
    case 'founder':
-    body='<div class="obKicker">A note from our founder</div><div class="obLetter"><p>I created Fold &amp; Keep because I had boxes of cards I couldn’t bear to throw away.</p><p>When I started travelling, I realized I couldn’t take them all with me, but I couldn’t leave the memories behind either.</p><p>I hope Fold &amp; Keep gives your memories a home, wherever life takes you.</p><p>With love,<i>Justine ♡</i></p>'+mark+'</div>'
+    body='<div class="obKicker">A note from our founder</div><div class="obLetter"><p>When I started travelling, I had boxes of cards I couldn’t take with me and couldn’t bear to leave behind. That’s how Fold &amp; Keep began.</p><p>My three children love to draw and paint. Every time they hand me a picture, I wish I could keep everything.</p><p>I hope you’ll find a home here for the handwriting and little brushstrokes you love.</p><p>With love,<i>Justine ♡</i></p>'+mark+'</div>'
     break
    case 'route':
     body=illustration('james.jpg','sophie.jpg')+head('Where would you<br><i>like to begin?</i>')+
@@ -281,19 +370,8 @@ function mount(options,initial='welcome'){
      : 'Choose any that feel like you, or just continue.')+list('motivations',why)
     break
    case 'whose':
-    body=question(2)+head('Whose cards will you keep?',options.openAccount?'Choose one or both.':'Choose as many as you like.')+list('recipients',whose)
-    if(options.openAccount){
-     if(recipients.includes('children')){
-      body+='<div class="obGroup">'+children.map((name,i)=>
-       '<div class="obInput"><label for="obChild'+i+'">Child’s first name or nickname</label><div>'+
-       '<input autocomplete="off" id="obChild'+i+'" data-child="'+i+'" maxlength="36" value="'+esc(name)+'">'+
-       btn('remove/'+i,glyph('close'),'','aria-label="Remove child '+(i+1)+'"')+'</div></div>').join('')+
-       small('child',glyph('plus')+(children.length?' Add another child':' Add a child profile'))+
-       note('After you sign in, each child gets a space in Albums. You can add photos there later.')+
-       '<div class="obError" role="alert"></div></div>'
-     }
-     break
-    }
+    body=question(2)+head('What would you like to keep?',options.openAccount?'Choose as many as you like.':'Choose as many as you like.')+list('recipients',whose)
+    if(options.openAccount)break
     body+=
      pick('kids','Show child profiles',childrenEnabled,'Give each child a space in Albums.')+
      (childrenEnabled?'<div class="obGroup">'+children.map((name,i)=>'<label class="obInput">Child’s name · optional<div><input autocomplete="off" data-child="'+i+'" maxlength="36" placeholder="First name or nickname" value="'+esc(name)+'">'+(children.length>1?btn('remove/'+i,glyph('close'),'','aria-label="Remove child '+(i+1)+'"'):'')+'</div></label>').join('')+
@@ -310,22 +388,32 @@ function mount(options,initial='welcome'){
      note('These are preferences for this preview. Nothing will be scheduled and no notifications will be sent.')
     break
    case 'albums':{
-    const covers=window.starterCovers?.()||[]
-    const sorted=sending()?['Birthdays','Christmas']:recipients.some(x=>x==='children'||x==='family')?['Family','Birthdays']:['Special moments']
-    const rank=o=>sorted.includes(o.name)?sorted.indexOf(o.name):100
+    const covers=(window.starterCovers?.()||[]).filter(({name})=>name!=='Paintings'&&name!=='Preschool')
     const heading=options.openAccount?'':third()==='albums'?question(3):'<div class="obKicker">Optional</div>'
     body=heading+head('Which albums would you like?',options.openAccount?'Tap a cover to select it. You can add more albums later.':'Select covers to create when you finish. You can always add more.')+
-     '<div class="obBooks fk">'+covers.slice().sort((a,b)=>rank(a)-rank(b)).map(({name,html})=>btn('albums/'+name,html+'<b>'+glyph('check')+'</b>','obBook','aria-label="'+esc(name)+'" aria-pressed="'+albums.includes(name)+'"')).join('')+'</div>'+
+     '<div class="obBooks fk">'+covers.map(({name,html})=>btn('albums/'+name,html+'<b>'+glyph('check')+'</b>','obBook','aria-label="'+esc(name)+'" aria-pressed="'+albums.includes(name)+'"')).join('')+'</div>'+
      (childrenEnabled&&children.some(n=>n.trim())&&albums.length?pick('scope','Share these albums across my children’s sections',state.scope,'Leave off to keep them in My albums.'):'')+
      (options.openAccount?'':note(cloud?'Created albums are saved with your cloud collection.':'Albums in this preview last for this session.'))
     footer=btn('next',options.openAccount?'Continue':albums.length?'Create '+albums.length+(albums.length===1?' album':' albums')+' at finish':'Continue without albums')
     break
    }
-   case 'example':
-    body=head('Open a little <i>memory.</i>','Swipe through a birthday card. Turn your phone sideways to see the inside, or tap to zoom.')+
+   case 'example':{
+    if(root.dataset.step!=='example')showDrawing=false
+    const drawing=showDrawing
+    if(options.openSample){
+      body=head('Open a little <i>memory.</i>',drawing?'Tap the drawing, then pinch to see each crayon mark.':'Tap the card, then swipe left to open it. Tap either page to zoom in.')+
+        btn('sample',drawing?'<img src="rainbow.jpg" alt="Crayon rainbow">':'<img src="sophie.jpg" alt="Illustrated birthday cake">',drawing?'obSample drawing':'obSample')+
+        small('switchExample',drawing?'Try the birthday card':'Try the drawing')+note('No camera access needed.')
+      footer=sampleSeen?btn('next','Continue')+small('sample','Open again'):
+        btn('sample',drawing?'Open the drawing':'Open the card')+small('next','Skip example')
+      break
+    }
+    body=head('Open a little <i>memory.</i>','Tap the card, then swipe left to open it. Tap either page to zoom in.')+
      btn('sample','<img src="sophie.jpg" alt="Illustrated birthday cake">','obSample','aria-label="Open example birthday card"')+note('An example card. No camera access needed.')
-    footer=btn('sample',sampleSeen?'Open again':'Open the card')+small('next',sampleSeen?'Continue':'Skip example')
+    footer=options.openSample&&sampleSeen?btn('next','Continue')+small('sample','Open again'):
+     btn('sample',sampleSeen?'Open again':'Open the card')+small('next',sampleSeen?'Continue':'Skip example')
     break
+   }
    case 'privacy':
     body=mark+head('Your cards are personal.')+'<div>'+
      row('cloud',options.openAccount?'Private cloud storage':cloud?'Your scans auto-save':'A practice collection',options.openAccount?'After sign-in, your scans upload to your account while you edit them.':cloud?'Your photos and unfinished scans are sent to cloud storage while you scan, even before you save a card.':'Cards and photos stay in memory and disappear when you reload this preview.')+
@@ -342,26 +430,38 @@ function mount(options,initial='welcome'){
     footer=small('next','Continue as a preview user')
     break
    case 'reviews':{
-    const art=['anna.jpg','sophie.jpg','james.jpg']
-    const entries=reviews.length?reviews:art.map(()=>null)
+    const art=['anna.jpg','sophie.jpg','james.jpg','ella.jpg','dad.jpg']
     body=head('Notes from<br><i>our community.</i>')+
-     (reviews.length?'':'<div class="obKicker">Review layout preview</div>')+
-     '<div class="obReviews">'+entries.map((review,i)=>
-      '<figure><img alt="" src="'+art[i%art.length]+'"><div>'+
-      (review?'<blockquote>“'+esc(review.quote)+'”</blockquote>'+(review.author?'<figcaption>'+esc(review.author)+'</figcaption>':''):
-        '<figcaption>Review '+(i+1)+'</figcaption><div class="obLines" aria-hidden="true"></div>')+
-      '</div></figure>').join('')+'</div>'+
-     (reviews.length?'':note('These spaces are reserved for approved reviews.'))
+     '<div class="obReviews">'+reviews.map((review,i)=>
+      '<figure><img alt="" src="'+art[i]+'"><div>'+
+      '<blockquote>“'+esc(review.quote)+'”</blockquote>'+
+      (review.author?'<figcaption>'+esc(review.author)+'</figcaption>':'')+
+      '</div></figure>').join('')+'</div>'
     break
    }
    case 'trial':
     topRight=initial==='trial'?btn('cancel',glyph('close'),'','aria-label="Close and return"'):'<span></span>'
     topLeft=initial==='trial'?'<span></span>':topLeft
-    body=mark+head('Keep every card.','One collection, with room for all the memories still to come.')+
-     '<div>'+row('card','Unlimited cards','Keep both sides, inside pages and extra inserts.')+row('cloud','Cloud storage','Keep your collection together as it grows.')+'</div>'+
-     '<div class="obPlan"><div class="obKicker">Annual membership</div><strong>7 days free</strong><p>Then $29.99 per year</p></div>'+
+    body=mark+head('Keep every little memory.','Revisit handwritten notes and first drawings on your devices.')+
+     '<div>'+row('card','Unlimited cards and artwork','Save every page, drawing and detail.')+row('cloud','Private cloud storage','Organize albums for yourself and your children and see their artwork by age.')+'</div>'+
+     '<div class="obPlan"><div class="obKicker">Annual membership</div><strong>7 days free</strong><p>Then $19.99 per year</p></div>'+
      note('Preview only. No subscription starts, no payment details are collected and you won’t be charged.')
     footer=btn('trial','Try the 7-day trial preview')
+    if(hasStore){
+     const preview=storeMode==='preview',free=offer==='free'
+     const disabled=busy?'disabled':''
+     const title=free?'Free membership':price?esc(price)+' / year':'Annual membership'
+     const detail=free?'Sign in to save free access to your account. No payment required.':
+      preview?'Preview only. You won’t be charged.':storeMode==='sandbox'?'Apple sandbox · Test purchase only.':'Renews annually until canceled. Manage in your App Store settings.'
+     body=body.slice(0,body.indexOf('<div class="obPlan">'))+
+      '<div class="obPlan"><div class="obKicker">'+(promo?'Promo applied':'Fold &amp; Keep')+'</div><strong>'+title+'</strong><p>'+detail+'</p></div>'+
+      (storeError?'<div role="alert" class="obError">'+esc(storeError)+'</div>':'')+
+      '<div class="obLegal">'+btn('restore','Restore purchase','obLink',disabled)+
+       (promo?btn('removePromo','Remove code','obLink',disabled):btn('usePromo','Use a promo','obLink',disabled))+'</div>'+
+      '<div class="obLegal">'+small('terms','Terms')+small('privacy','Privacy')+'</div>'
+     footer=btn('trial',busy?'Please wait…':free?'Continue for free':!price?'Load annual price':preview?'Preview annual plan':'Subscribe for '+esc(price)+' / year','obMain',disabled)
+     if(!price&&!free&&!busy&&!storeError)queueMicrotask(()=>sendStore('load'))
+    }
     break
    case 'ready':{
     const name=state.firstName.trim()
@@ -386,12 +486,11 @@ function mount(options,initial='welcome'){
     order.slice(0,count).map((_,i)=>'<span'+(i===index?' aria-current="step"':'')+'></span>').join('')+'</div>'
    topRight='<span></span>'
    if(current==='welcome'){
-    topRight=small('skip','Sign in')
-    body+=note('Scan your cards, keep the handwriting, and remember who to thank.')
-    footer=btn('next','Get started '+glyph('next'))
+    topRight=small('createAccount','Create account')
+    body+=note('Save handwritten cards and children’s artwork in one private collection.')
+    footer=btn('next','Get started '+glyph('next'))+small('skip','Already have an account? Sign in')
    }
    if(current==='name'&&!state.firstName.trim())footer=btn('next','Continue','obMain','disabled')
-   if(current==='privacy')footer=btn('next','Continue to your account')
   }
   if(root.dataset.step!==current)options.onStep?.(current)
   root.dataset.step=current
@@ -435,6 +534,7 @@ function mount(options,initial='welcome'){
   if(scroll)el?.scrollIntoView({block:'nearest'})
  }
  root.oninput=e=>{
+  if(e.target.id==='obPromo'){root.querySelector('#promoError').textContent='';return}
   if(e.target.id==='obFirstName'){
    state.firstName=e.target.value
    nameEdited=true
@@ -451,6 +551,7 @@ function mount(options,initial='welcome'){
   const action=button.dataset.ob,[key,value]=action.split('/')
   switch(key){
    case 'back':return back()
+   case 'createAccount':return variant==='B'?go('trial'):createAccount(true)
    case 'skip':return options.openAccount?options.skip():finish(options.skip)
    case 'skipIntro':return go('founder')
    case 'guided':case 'explore':
@@ -458,7 +559,7 @@ function mount(options,initial='welcome'){
     if(key==='explore'){state.batchInterest=false;state.firstName=get().firstName||''}
     return next()
    case 'next':
-    if(current==='whose'&&(!options.openAccount||state.recipients.includes('children'))&&!validate())return
+    if(current==='whose'&&!options.openAccount&&!validate())return
     return next()
    case 'motivations':case 'recipients':case 'reminderInterests':case 'albums':{
     const arr=state[key]
@@ -488,7 +589,15 @@ function mount(options,initial='welcome'){
     root.querySelector('[data-child="'+(state.children.length-1)+'"]').focus()
     return
    case 'remove':state.children.splice(+value,1);return refresh('child')
+   case 'switchExample':
+    showDrawing=!showDrawing
+    return render()
    case 'sample':
+    if(options.openSample){
+     sampleSeen=true
+     render()
+     return options.openSample(showDrawing)
+    }
     if(!options.preview)return next()
     visible(false)
     return options.preview((backPressed)=>{
@@ -498,7 +607,17 @@ function mount(options,initial='welcome'){
      if(backPressed===true)render();else next()
     })
    case 'cancel':return finish(options.cancel)
+   case 'usePromo':return openPromo()
+   case 'closePromo':return closePromo()
+   case 'apply':case 'restore':case 'terms':case 'privacy':return sendStore(key)
+   case 'removePromo':
+    promo=price=''
+    offer='annual'
+    return sendStore('load')
    case 'trial':
+    if(hasStore){
+     return sendStore(price||offer==='free'?'buy':'load')
+    }
     trialPassed=true
     if(initial==='trial'){
      set({trialPreview:true})

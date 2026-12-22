@@ -1,6 +1,8 @@
+import {HintTarget} from './Hints';
+import {byline} from './artwork';
 import {EdgeBack} from './EdgeBack';
 import {photoRatio} from './CardPhoto';
-import { person } from './senders';
+import { cardByline } from './senders';
 import { preferences,accent,filled } from './preferences';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -25,6 +27,15 @@ const inner = (i: number) => i === 1 || i === 2;
 type Face = { i: number; shift: number; angle: number; opacity: number; seam: number };
 type Turn = { from: number; to: number; progress: number };
 type Zoom = { index: number; scale: number; x: number; y: number };
+
+// Keep each decoded page mounted while the card is open. Only its wrapper
+// moves during a turn, so crossing the fold never starts a new image request.
+const PageImage=React.memo(function PageImage({source,front}:{
+  source:ImageSource|number;front:boolean;
+}){
+  return <Image source={source} cachePolicy="memory" priority={front?'high':'normal'}
+    enforceEarlyResizing contentFit="contain" transition={0} style={StyleSheet.absoluteFill}/>;
+});
 
 function sheets({ from: a, to: b, progress: t }: Turn, wide: boolean): Face[] {
   const face = (i: number, shift = 0, angle = 0, opacity = 1, seam = 0) => ({
@@ -103,14 +114,19 @@ export default function Viewer({
   onClose,
   onEdit,
   onScans,
+  gallery,changeArtwork,
   suspended,
 }: {
-  onScans:()=>void;
+  gallery?:Card[];changeArtwork?:(card:Card)=>void;
+  onScans?:()=>void;
   suspended:boolean;
   card: Card;
   onClose: () => void;
-  onEdit: () => void;
+  onEdit?: () => void;
 }) {
+  const art=card.format==='artwork';
+  const senderLine=art?[byline(card),card.medium,card.date].filter(Boolean).join(' · '):cardByline(card);
+  const position=gallery?.findIndex(c=>c.id===card.id)??-1;
   const { width, height } = useWindowDimensions(),
     landscape = width > height,
     top = card.format === 'top',
@@ -128,10 +144,11 @@ export default function Viewer({
   const [zoom, setZoom] = useState<Zoom | null>(null),
     [box, setBox] = useState({ w: width, h: height / 2 });
   const page = turn.from,
-    visible=group(page,interiorEnd,wide,folded),
+    visible=group(page,interiorEnd,wide&&!art,folded),
     spread = visible.length===2,
-    destination=group(turn.to,interiorEnd,wide,folded);
-  const ratio=(i:number)=>photoRatio(card.images[two&&i===3?1:i]);
+    destination=group(turn.to,interiorEnd,wide&&!art,folded);
+  const ratios=useMemo(()=>card.images.map(image=>photoRatio(image)),[card.images]);
+  const ratio=(i:number)=>ratios[two&&i===3?1:i];
   // Use one physical height for a side-by-side spread, or one width for
   // a top fold. The crease moves off centre if the two scans differ.
   function fit(indices:number[]) {
@@ -163,7 +180,7 @@ export default function Viewer({
     top ? 'Inside bottom' : 'Inside right',
     'Back',
   ];
-  const src = (i: number) => card.images[two && i === 3 ? 1 : i] as ImageSource | number;
+  const layers=multiple&&!hinge?insertSheets(turn,interiorEnd,wide&&!art,folded):sheets(turn,wide||folded);
   const running = useRef<Animated.Value | null>(null),
     reduce = useRef(false);
   const cancel = () => {
@@ -245,6 +262,17 @@ export default function Viewer({
   currentZoom.current = zoom;
   const zoomMetrics = useRef({ zw, zh });
   zoomMetrics.current = { zw, zh };
+  // Artwork is flat. Swipe through details, then continue in the same filtered collection.
+  const artworkStep=(delta:number)=>{
+    const target=page+delta;
+    if(target>=0&&target<card.images.length){
+      setTurn({from:target,to:target,progress:0});
+    }else if(gallery&&position>=0&&gallery[position+delta]){
+      changeArtwork?.(gallery[position+delta]);
+    }
+  };
+  const stepRef=useRef(artworkStep);
+  stepRef.current=artworkStep;
   const handlers = useMemo(
     () =>
       PanResponder.create({
@@ -281,7 +309,7 @@ export default function Viewer({
             return;
           }
           const dx = top && Math.abs(g.dy) > Math.abs(g.dx) ? g.dy : g.dx;
-          if (single || (Math.abs(dx) < 5 && !d.progress)) return;
+          if (art || single || (Math.abs(dx) < 5 && !d.progress)) return;
           d.target = next(dx < 0 ? 1 : -1);
           d.progress = Math.min(0.99, Math.abs(dx) / (top ? h : w));
           if (!reduce.current && !preferences.reduceMotion)
@@ -290,6 +318,10 @@ export default function Viewer({
         onPanResponderRelease: (_, g) => {
           const d = start.current;
           if (d.ignore || d.pinch) return;
+          if(art&&!d.zoom&&Math.abs(g.dx)>35&&Math.abs(g.dx)>Math.abs(g.dy)){
+            stepRef.current(g.dx<0?1:-1);
+            return;
+          }
           if (d.progress) {
             move(d.target, d.progress, d.progress < 0.21 && Math.max(Math.abs(g.vx), Math.abs(g.vy)) < 0.4);
             return;
@@ -307,6 +339,23 @@ export default function Viewer({
   const compact = height < 580;
   const caption=multiple ? spread ? 'Pages '+(visible[0]+1)+'–'+(visible[1]+1)+' of '+(last+1) :
     labels[page]+' · '+(page+1)+' of '+(last+1) : spread ? (wide?'Tap a page to zoom':'Inside') : labels[page];
+  const editActions=!zoom && onEdit && onScans && (
+    <HintTarget screen="viewer" style={s.editActions}>
+      <Pressable
+        onPress={onEdit}
+        style={s.edit}
+        accessibilityRole="button"
+        accessibilityLabel="Edit details"
+      >
+        <Ionicons name="create-outline" size={17} color={accent()} />
+        <Text style={[s.editText,{color:accent()}]}>Edit details</Text>
+      </Pressable>
+      <Pressable onPress={onScans} style={s.edit} accessibilityRole="button" accessibilityLabel="Edit scans">
+        <Ionicons name="scan-outline" size={17} color={accent()}/>
+        <Text style={[s.editText,{color:accent()}]}>Edit scans</Text>
+      </Pressable>
+    </HintTarget>
+  );
   return (
     <EdgeBack enabled={!suspended} back={previous} style={[s.wrap,suspended&&{display:'none'}]}>
       <View style={s.row}>
@@ -324,40 +373,24 @@ export default function Viewer({
           >
             {card.title}
           </Text>
-          <Text
-            style={[s.sender, (compact || width < 375) && { fontSize: 16 }]}
-            numberOfLines={1}
+          {!!senderLine&&<Text
+            style={[s.sender,art&&{fontSize:19,textAlign:'center'}, (compact || width < 375) && { fontSize: 16 }]}
+            numberOfLines={art?2:1}
             adjustsFontSizeToFit
             minimumFontScale={0.75}
           >
-            {card.sent ? 'To' : 'From'} {person(card)}
-          </Text>
+            {senderLine}
+          </Text>}
         </View>
-        {!zoom && (
-          <View>
-          <Pressable
-            onPress={onEdit}
-            style={s.edit}
-            accessibilityRole="button"
-            accessibilityLabel="Edit details"
-          >
-            <Ionicons name="create-outline" size={17} color={accent()} />
-            <Text style={[s.editText,{color:accent()}]}>Edit details</Text>
-          </Pressable>
-          <Pressable onPress={onScans} style={s.edit} accessibilityRole="button" accessibilityLabel="Edit scans">
-            <Ionicons name="scan-outline" size={17} color={accent()}/>
-            <Text style={[s.editText,{color:accent()}]}>Edit scans</Text>
-          </Pressable>
-          </View>
-        )}
         {zoom ? (
           <Btn name="refresh" label="Reset zoom" press={() => adjust(zoom, 1, 0, 0)} />
         ) : wide || two || single ? (
           <Btn name="search" label="Zoom" press={() => enlarge(spread ? visible[1] : page)} />
-        ) : (
-          <Btn name="phone-landscape-outline" label="Turn sideways" press={() => rotate(true)} />
-        )}
+        ) : onEdit ? (
+          <Btn name="expand-outline" label="Turn sideways" press={() => rotate(true)} />
+        ) : <View style={s.btn}/> }
       </View>
+      {editActions}
       <View
         style={s.stage}
         onLayout={({ nativeEvent: { layout } }) => {if(layout.width&&layout.height)setBox({ w: layout.width, h: layout.height });}}
@@ -367,45 +400,39 @@ export default function Viewer({
         accessibilityLabel={zoom ? 'Enlarged image' : spread ? 'Inside spread, tap to zoom' : caption + ', tap to zoom'}
         onAccessibilityTap={() => (zoom ? setZoom(null) : enlarge(spread ? visible[1] : page))}
       >
-        {zoom ? (
-          <Image
-            source={src(zoom.index)}
-            contentFit="contain"
-            cachePolicy="none"
-            style={{
-              width: zw,
-              height: zh,
-              transform: [{ translateX: zoom.x }, { translateY: zoom.y }, { scale: zoom.scale }],
-            }}
-            pointerEvents="none"
-          />
-        ) : (
-          (multiple&&!hinge?insertSheets(turn,interiorEnd,wide,folded):sheets(turn,wide||folded)).map(({ i, shift, angle, opacity, seam }) => (
+        {card.images.map((image,index)=>{
+          // Two-sided cards use the folded-card animation's back slot.
+          const i=two&&index===1?3:index;
+          const order=layers.findIndex(layer=>layer.i===i);
+          const layer=layers[order];
+          const {shift=0,angle=0,seam=0}=zoom?{}:layer??{};
+          const aspect=ratios[index];
+          const pageWidth=Math.min(box.w,box.h*aspect);
+          const pageHeight=pageWidth/aspect;
+          const opacity=zoom?Number(zoom.index===i):layer?.opacity??0;
+          return (
             <View
               pointerEvents="none"
               key={i}
               style={[
                 s.sheet,
                 {
-                  width: Math.min(w, h * ratio(i)),
-                  height: Math.min(h, w / ratio(i)),
-                  opacity,
-                  transform: [
+                  width:pageWidth,height:pageHeight,
+                  opacity,zIndex:order+1,
+                  transform:zoom?[
+                    {translateX:zoom.x},{translateY:zoom.y},{scale:zoom.scale*zw/pageWidth},
+                  ]:[
                     top
-                      ? { translateY: spine + shift*h + seam*(i%2?1:-1)*Math.max(0,h-w/ratio(i))/2 }
-                      : { translateX: spine + shift*w + seam*(i%2?1:-1)*Math.max(0,w-h*ratio(i))/2 },
+                      ? { translateY: spine + shift*h + seam*(i%2?1:-1)*Math.max(0,h-w/aspect)/2 }
+                      : { translateX: spine + shift*w + seam*(i%2?1:-1)*Math.max(0,w-h*aspect)/2 },
                     { perspective: 1750 },
                     top ? { rotateX: -angle + 'deg' } : { rotateY: angle + 'deg' },
+                    {scale:Math.min(w/pageWidth,h/pageHeight)},
                   ],
                 },
               ]}
             >
-              <Image
-                source={src(i)}
-                cachePolicy="none"
-                contentFit="contain"
-                style={StyleSheet.absoluteFill}
-              />
+              <PageImage source={image as ImageSource|number} front={index===0}/>
               {(multiple||inner(i)) &&
                 seam > 0 &&
                 [1, 3, 7, 15].map((size) => (
@@ -430,14 +457,20 @@ export default function Viewer({
                 />
               )}
             </View>
-          ))
-        )}
+          );
+        })}
       </View>
       {zoom ? (
         <View style={s.row}>
           <Btn name="remove-circle-outline" label="Zoom out" press={() => adjust(zoom, zoom.scale / 1.35)} />
           <Text style={s.text}>{Math.round(zoom.scale * 100)}%</Text>
           <Btn name="add-circle-outline" label="Zoom in" press={() => adjust(zoom, zoom.scale * 1.35)} />
+        </View>
+      ) : art ? (
+        <View style={s.row}>
+          {(page>0||position>0)&&<Btn name="chevron-back" label="Previous image" press={()=>artworkStep(-1)}/>}
+          <Text style={s.hint}>{single?'Tap or pinch to zoom':(page+1)+' of '+card.images.length+' · Tap to zoom'}</Text>
+          {(page<card.images.length-1||position>=0&&position+1<(gallery?.length??0))&&<Btn name="chevron-forward" label="Next image" press={()=>artworkStep(1)}/>}
         </View>
       ) : single ? (
         <Text style={s.hint}>Tap to zoom</Text>
@@ -505,6 +538,7 @@ const s = StyleSheet.create({
   title: { flex: 1, alignItems: 'center' },
   heading: { fontFamily: fonts.serif, fontSize: 34, color: colors.ink },
   sender: { fontFamily: fonts.italic, fontSize: 24, color: colors.ink },
+  editActions: { flexDirection:'row',alignItems:'center',justifyContent:'center',gap:20 },
   edit: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 3 },
   editText: { fontFamily: fonts.sans, fontSize: 13 },
   btn: { height: 46, width: 46, alignItems: 'center', justifyContent: 'center' },

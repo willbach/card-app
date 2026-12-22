@@ -1,0 +1,67 @@
+{
+  "identifier": "54133c8c-25af-40dc-933f-73937834f9ec",
+  "nonRenewingSubscriptions": [],
+  "products": [],
+  "settings": {
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_failTransactionsEnabled": false
+  },
+  "subscriptionGroups": [
+    {
+      "id": "12345678",
+      "localizations": [],
+      "name": "Membership",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "19.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "90000000",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Cards and artwork",
+              "displayName": "Annual",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.williamgalebach.foldandkeep.annual",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Annual 19.99",
+          "subscriptionGroupID": "12345678",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "4.99",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "90000001",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Cards and artwork",
+              "displayName": "Promotional annual",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.williamgalebach.foldandkeep.annual.promo",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Annual 4.99",
+          "subscriptionGroupID": "12345678",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

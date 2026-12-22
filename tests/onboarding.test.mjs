@@ -9,8 +9,8 @@ function fixture(){
     setItem:async(k,v)=>{data.set(k,v)},
     removeItem:async k=>{data.delete(k)}
   };
-  const make=(bit,manual=false,send=async(...e)=>{events.push(e)})=>
-    experiment(storage,()=>bit+'0000000-0000-4000-8000-000000000000',send,manual);
+  const make=(bit,preview=false,send=async(...e)=>{events.push(e)})=>
+    experiment(storage,()=>bit+'0000000-0000-4000-8000-000000000000',send,preview);
   return {make,events,data};
 }
 const user={id:'owner',token:async()=>'session'};
@@ -32,13 +32,18 @@ test('same assignment across launches, one exposure and one completion',async()=
     assert.equal(events[1][2],'session');
   }
 });
-test('manual walkthroughs and previous installs do not enter the experiment',async()=>{
+test('sandbox assigns automatically, stays stable, and resets after deletion without production events',async()=>{
   const {make,events,data}=fixture();
-  const manual=make('a',true);
-  assert.equal(await manual.start(),'choose');
-  await manual.sync(true);
-  await manual.sync(false,user);
   data.set(seenKey,'1');
+  const preview=make('a',true);
+  assert.equal(await preview.start(),'B');
+  assert.equal(await make('0',true).start(),'B');
+  await preview.sync(true);
+  await preview.sync(false,user);
+  await preview.finish();
+  assert.equal(await preview.start(),'returning');
+  await preview.reset();
+  assert.equal(await make('0',true).start(),'A');
   assert.equal(await make('a').start(),'returning');
   assert.deepEqual(events,[]);
 });
@@ -64,33 +69,51 @@ test('only account creation receives the final progress indicator',async()=>{
   assert.deepEqual(results,['start',{count:10,color:'#576849'},undefined]);
 });
 
-test('profile names transfer once to the session that signed in, after matching existing names',async()=>{
-  const {receiveTourMessage,activateWithProfiles,takeProfiles}=await import('../src/fold/tourMessage.ts');
-  let step;
-  receiveTourMessage('account:10:#9e5259:[" Sam ","sam","Jo  Lee","All albums","",false]',{
-    html:'',shown:()=>{},done:value=>{step=value;}
-  });
-  assert.deepEqual(step.profiles,['Sam','Jo Lee']);
-  await activateWithProfiles('first',step.profiles,async()=>{});
-  assert.deepEqual(takeProfiles('first',['SAM']),['Jo Lee']);
-  assert.deepEqual(takeProfiles('first',[]),[]);
-  await activateWithProfiles('second',step.profiles,async()=>{});
-  assert.deepEqual(takeProfiles('other',[]),[]);
-  await assert.rejects(activateWithProfiles('failed',step.profiles,async()=>{throw Error('offline')}));
-  assert.deepEqual(takeProfiles('failed',[]),[]);
+test('album choice transfers once, only to the session that completed onboarding',async()=>{
+  const {receiveTourMessage,activateWithAlbumChoice,takeAlbumChoice}=await import('../src/fold/tourMessage.ts');
+  for(const [suffix,enabled] of [['children',true],['own',false]]){
+    let step;
+    receiveTourMessage('account:9:#9e5259:'+suffix,{done:value=>{step=value;}});
+    assert.equal(step.childAlbums,enabled);
+    await activateWithAlbumChoice('first',step.childAlbums,async()=>{});
+    assert.equal(takeAlbumChoice('other'),undefined);
+    assert.equal(takeAlbumChoice('first'),enabled);
+    assert.equal(takeAlbumChoice('first'),undefined);
+  }
+  await assert.rejects(activateWithAlbumChoice('failed',true,async()=>{throw Error('offline')}));
+  assert.equal(takeAlbumChoice('failed'),undefined);
+  await activateWithAlbumChoice('login',undefined,async()=>{});
+  assert.equal(takeAlbumChoice('login'),undefined);
 });
 
-test('browser redirects never put names in the URL or reuse a previous return',async()=>{
-  const {profileReturnUrl,resumeProfiles,takeProfiles}=await import('../src/fold/tourMessage.ts');
+test('browser redirects keep the album preference private and apply it once',async()=>{
+  const {albumReturnUrl,resumeAlbumChoice,takeAlbumChoice}=await import('../src/fold/tourMessage.ts');
   const data=new Map();
   const tab={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
-  const redirect=()=>new URL(profileReturnUrl('https://example.test',tab,['Sam']));
-  const url=redirect();
-  assert.ok(!url.href.includes('Sam'));
-  resumeProfiles('web',url.searchParams.get('profileSetup'),tab);
-  assert.deepEqual(takeProfiles('web',[]),['Sam']);
-  assert.equal(data.size,0);
-  redirect();
-  resumeProfiles('other',url.searchParams.get('profileSetup'),tab);
-  assert.deepEqual(takeProfiles('other',[]),[]);
+  for(const enabled of [true,false]){
+    const url=new URL(albumReturnUrl('https://example.test',tab,enabled));
+    assert.ok(!url.href.includes(String(enabled)));
+    resumeAlbumChoice('web',url.searchParams.get('albumSetup'),tab);
+    assert.equal(takeAlbumChoice('web'),enabled);
+    assert.equal(data.size,0);
+  }
+});
+
+test('only a six-digit promo reaches the final account step, including leading zeroes',async()=>{
+  const {receiveTourMessage}=await import('../src/fold/tourMessage.ts');
+  const results=[];
+  const props={shown:()=>{},done:step=>results.push(step)};
+  for(const code of ['12345','1234567','12A456','012345'])
+    receiveTourMessage('promo:'+code+':account:10:#9e5259:children',props);
+  receiveTourMessage('promo:012345:login',props);
+  assert.deepEqual(results,[{promo:'012345',count:10,color:'#9e5259',childAlbums:true}]);
+});
+
+test('opening the example invokes only the reader, without completing onboarding',async()=>{
+  const {receiveTourMessage}=await import('../src/fold/tourMessage.ts');
+  const events=[];
+  const props={openSample:()=>events.push('reader'),shown:()=>events.push('shown'),done:()=>events.push('done')};
+  receiveTourMessage('sample',props);
+  receiveTourMessage('sample:other',props);
+  assert.deepEqual(events,['reader']);
 });

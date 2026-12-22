@@ -18,7 +18,11 @@ function documentTemplate() {
   const names = new Set((script + shell).match(/[\w-]+\.jpg/g));
   const images = Object.fromEntries([...names].map(name =>
     [name, data(path.join(root, 'assets/fold', name), 'image/jpeg')]));
-  return shell.replace(/url\((\w+\.woff2)\)/g, (_, file) =>
+  const {starterAlbums,colors,motifs,gold}=require('../src/fold/coverArt.js');
+  const covers=starterAlbums.map(({name,motif,color})=>({
+    name, background:colors.find(c=>c.id===color).hex, gold, path:motifs.find(m=>m.id===motif).path,
+  }));
+  return shell.replace('/* COVERS */',()=>JSON.stringify(covers)).replace(/url\((\w+\.woff2)\)/g, (_, file) =>
     'url(' + data(path.join(demo, file), 'font/woff2') + ')')
     .replace('</style>', () => art + '\n</style>')
     .replace('/* IMAGES */', () => JSON.stringify(images))

@@ -15,7 +15,7 @@ const identity=z.object({
 
 // Session and account data must come from the same authoritative Clerk
 // instance, even when the caller holds an otherwise valid unexpired token.
-async function authorized(env:Env,{userId,sessionId}:z.infer<typeof identity>) {
+export async function authorized(env:Env,{userId,sessionId}:z.infer<typeof identity>) {
   const allow=new Set((env.ADMIN_EMAILS??'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean));
   if(!allow.size||!env.CLERK_SECRET_KEY)return false;
   const clerk=createClerkClient({secretKey:env.CLERK_SECRET_KEY});

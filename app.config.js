@@ -9,7 +9,7 @@ module.exports = {
     newArchEnabled: true,
     scheme: "card-app",
     splash: {
-      image: "./assets/fold/app-icon.png",
+      image: "./assets/fold/splash-card.png",
       resizeMode: "contain",
       backgroundColor: "#FFF9F5"
     },
@@ -20,10 +20,10 @@ module.exports = {
       usesAppleSignIn: true,
       infoPlist: {
         ITSAppUsesNonExemptEncryption: false,
-        NSCameraUsageDescription: "Scan your greeting cards with the camera.",
-        NSPhotoLibraryUsageDescription: "Choose card images and photos for your collection."
+        NSCameraUsageDescription: "Photograph your cards and artwork with the camera.",
+        NSPhotoLibraryUsageDescription: "Choose cards, artwork and photos for your collection."
       },
-      buildNumber: "1"
+      buildNumber: "2"
     },
     android: {
       ...(process.env.GOOGLE_SERVICES_JSON ? { googleServicesFile: process.env.GOOGLE_SERVICES_JSON } : {}),
@@ -61,7 +61,7 @@ module.exports = {
       "expo-notifications",
       "expo-font",
       "expo-apple-authentication",
-      ["expo-image-picker", { photosPermission: "Choose card images and photos for your collection.", cameraPermission: "Scan your greeting cards with the camera.", microphonePermission: false }],
+      ["expo-image-picker", { photosPermission: "Choose cards, artwork and photos for your collection.", cameraPermission: "Photograph your cards and artwork with the camera.", microphonePermission: false }],
       ["expo-calendar", { calendarPermission: "Add a card occasion to your calendar when you choose to save it.",
         remindersPermission: "Help you remember when to send a card." }]
     ]

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
-import {AppState} from 'react-native';
+import {redeemPending} from '../fold/promotions';
+import {Alert,Platform,AppState} from 'react-native';
 import {tracking} from '../lib/tourTracking';
 import { useAuth, useUser } from '@clerk/clerk-expo';
 import { setAuthToken, setAuthTokenGetter, setOnUnauthorized } from '../lib/api';
@@ -21,7 +22,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const { isLoaded, isSignedIn, userId, signOut, getToken } = useAuth();
+  const { isLoaded, isSignedIn, userId, sessionId, signOut, getToken } = useAuth();
   const { user } = useUser();
   const [tokenOwner, setTokenOwner] = useState<string|null>();
 
@@ -97,6 +98,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const subscription=AppState.addEventListener('change',state=>{if(state==='active')flush();});
     return ()=>subscription.remove();
   },[isLoaded,isSignedIn,userId,getToken]);
+
+  useEffect(()=>{
+    if(!isSignedIn||!sessionId||Platform.OS==='web')return;
+    let active=true;
+    async function apply(){
+      if(!active)return;
+      try{
+        const offer=await redeemPending(sessionId!,getToken);
+        if(!active)return;
+        if(offer==='free')Alert.alert('Free membership activated','Your account has free access. No payment is needed.');
+        if(offer==='restricted')Alert.alert('Test account required','Free codes are available only for approved test accounts.');
+        if(offer==='invalid')Alert.alert('Code unavailable','This code is no longer active. Please contact support.');
+      }catch{
+        if(active)Alert.alert('Couldn’t save your code','Check your connection and try again.',[
+          {text:'Close'},{text:'Retry',onPress:()=>void apply()}
+        ]);
+      }
+    }
+    void apply();
+    return ()=>{active=false;};
+  },[isSignedIn,sessionId,getToken]);
 
   const handleSignOut = async () => {
     if(userId){

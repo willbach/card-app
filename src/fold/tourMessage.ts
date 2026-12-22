@@ -1,70 +1,63 @@
-export type FinalStep={count:number;color:string;profiles?:string[]};
-export type TourProps={html:string;hidden?:boolean;onRootBack?:()=>void;shown:()=>void;done:(final?:FinalStep)=>void};
+export type FinalStep={count:number;color:string;promo?:string;childAlbums?:boolean;albums?:string[]};
+export type TourProps={html:string;openSample:(kind?:'artwork'|'card')=>void;hidden?:boolean;onRootBack?:()=>void;shown:()=>void;done:(final?:FinalStep)=>void};
 
-export function newProfiles(names:string[],existing:string[]){
-  const key=(name:string)=>name.trim().replace(/\s+/g,' ').normalize('NFC').toLowerCase();
-  const used=new Set(['my albums','all albums',...existing.map(key)]);
-  const result:string[]=[];
-  for(const raw of names){
-    if(typeof raw!=='string')continue;
-    const name=raw.trim().replace(/\s+/g,' ');
-    if(!name||name.length>36||used.has(key(name)))continue;
-    used.add(key(name));
-    result.push(name);
-  }
-  return result;
-}
-
-export function receiveTourMessage(data:string,{shown,done}:TourProps){
+export function receiveTourMessage(data:string,{shown,done,openSample}:TourProps){
+  if(data==='sample:artwork')return openSample('artwork');
+  if(data==='sample')return openSample();
   if(data==='shown')return shown();
   if(data==='login')return done();
-  const match=/^account:([1-9][0-9]?):(#[0-9a-f]{6})(?::([\s\S]*))?$/i.exec(data);
+  const promo=/^promo:(\d{6}):(?=account:)/.exec(data);
+  if(promo)data=data.slice(promo[0].length);
+  const match=/^account:([1-9][0-9]?):(#[0-9a-f]{6})(?::(children|own)(?::([^:]{1,250}))?)?$/i.exec(data);
   if(!match)return;
   const step:FinalStep={count:Number(match[1]),color:match[2]};
-  if(match[3]){
-    let names:unknown;
-    try{names=JSON.parse(match[3]);}catch{return;}
-    if(!Array.isArray(names))return;
-    step.profiles=newProfiles(names,[]);
+  if(promo)step.promo=promo[1];
+  if(match[3])step.childAlbums=match[3].toLowerCase()==='children';
+  if(match[4]){
+    const names=match[4].split('|');
+    if(!validAlbums(names))return;
+    step.albums=names;
   }
   done(step);
 }
 
-// Keep names out of analytics, route parameters and persistent storage. Only the
-// session created by this sign-in may import them into its loaded catalog.
-let pending:{session:string;names:string[]}|undefined;
-export async function activateWithProfiles(session:string,names:string[]|undefined,activate:()=>Promise<unknown>){
-  pending=names?.length?{session,names}:undefined;
+const allowedAlbums=new Set(['Christmas cards','Birthday cards','Wedding cards','Family cards','Christmas','Birthdays','Our wedding','Family','First drawings','School artwork','Paintings','Preschool','Arts & crafts','Little masterpieces']);
+function validAlbums(value:unknown):value is string[]{
+  return Array.isArray(value)&&value.length<=allowedAlbums.size&&value.every(n=>allowedAlbums.has(n));
+}
+
+// A normal sign-in has no survey choice. Only apply a choice to its own session.
+let pending:{session:string;enabled:boolean;albums?:string[]}|undefined;
+export async function activateWithAlbumChoice(session:string,enabled:boolean|undefined,activate:()=>Promise<unknown>,albums?:string[]){
+  pending=enabled===undefined?undefined:{session,enabled,albums};
   try{await activate();}
   catch(error){
     if(pending?.session===session)pending=undefined;
     throw error;
   }
 }
-export function takeProfiles(session:string,existing:string[]){
-  const draft=pending;
+export function takeAlbumChoice(session:string,create?:(names:string[])=>void){
+  if(pending?.session!==session)return;
+  const {enabled,albums}=pending;
   pending=undefined;
-  return draft?.session===session?newProfiles(draft.names,existing):[];
+  if(albums?.length)create?.(albums);
+  return enabled;
 }
 
-// A browser Google redirect replaces the JS context. Only an opaque reference
-// goes in the return URL. Clear the tab's temporary copy on the matching return.
-const redirectKey='foldkeep.profileSetup';
-export function profileReturnUrl(origin:string,storage:Storage,names?:string[]){
-  storage.removeItem(redirectKey);
-  if(!names?.length)return origin;
+const redirectKey='foldkeep.albumChoice';
+export function albumReturnUrl(origin:string,storage:Storage,enabled:boolean,albums?:string[]){
   const ref=crypto.randomUUID();
-  storage.setItem(redirectKey,JSON.stringify({ref,names,expires:Date.now()+15*60*1000}));
-  return origin+'/?profileSetup='+ref;
+  storage.setItem(redirectKey,JSON.stringify({ref,enabled,albums,expires:Date.now()+15*60*1000}));
+  return origin+'/?albumSetup='+ref;
 }
 
-export function resumeProfiles(session:string,ref:string,storage:Storage){
+export function resumeAlbumChoice(session:string,ref:string,storage:Storage){
   const raw=storage.getItem(redirectKey);
   if(!raw)return;
   storage.removeItem(redirectKey);
   try{
     const draft=JSON.parse(raw);
-    if(ref&&draft?.ref===ref&&draft.expires>Date.now()&&Array.isArray(draft.names))
-      pending={session,names:newProfiles(draft.names,[])};
+    if(ref&&draft?.ref===ref&&draft.expires>Date.now()&&typeof draft.enabled==='boolean')
+      pending={session,enabled:draft.enabled,albums:validAlbums(draft.albums)?draft.albums:undefined};
   }catch{ /* Ignore incomplete browser state. */ }
 }

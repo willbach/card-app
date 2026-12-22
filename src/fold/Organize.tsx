@@ -1,3 +1,4 @@
+import {ageAt,fullDate,artistsOf,creditArtists} from './artwork';
 import ThankTracker,{NoteMode} from './ThankTracker';
 import {changeSenders,individual,statusFor} from './senders';
 import {accent,filled,tinted} from './preferences';
@@ -11,10 +12,7 @@ import {Avatar, ChildAvatar, OwnerAvatar} from './PersonPhotos';
 import {correspondents,distinctNames} from './senders';
 
 export function validDate(value: string) {
-  if (/^[1-9]\d{3}$/.test(value)) return true;
-  if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return false;
-  const stamp = Date.parse(value + 'T00:00:00Z');
-  return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === value;
+  return /^[1-9]\d{3}$/.test(value)||fullDate(value);
 }
 
 export function memberships(card: Card) {
@@ -83,7 +81,7 @@ function PeopleField({menu,index,value,change,remove}:PersonProps){
 }
 
 function Recipient({card,onChange,menu}:Props&{menu:PeopleMenu}) {
-  const {children,childName}=useAlbums();
+  const {children,childName,childAlbums}=useAlbums();
   const expanded=menu.row===-1;
   const show=(open:boolean)=>menu.show(open?-1:null);
   const id=card.recipientChildId;
@@ -99,7 +97,7 @@ function Recipient({card,onChange,menu}:Props&{menu:PeopleMenu}) {
     show(false);
   };
   if(card.sent)return <View style={s.personGroup}>
-    <Text style={s.label}>Recipient</Text>
+    <Text style={s.label}>Recipient (optional)</Text>
     <PeopleField menu={menu} index={-1} value={card.recipient??''} change={recipient=>onChange({...card,recipient})}/>
   </View>;
   const portrait=(key?:string)=>key?<ChildAvatar id={key} name={childName(key)} size={30}/>:<OwnerAvatar size={30}/>;
@@ -123,7 +121,7 @@ function Recipient({card,onChange,menu}:Props&{menu:PeopleMenu}) {
           <Ionicons name={selected?'checkmark-circle':'ellipse-outline'} size={22} color={selected?accent():'#967F73'}/>
         </Pressable>;
       })}
-      {expanded&&<ChildPicker onRecipientCreated={(recipientChildId,recipient)=>{
+      {childAlbums&&expanded&&<ChildPicker onRecipientCreated={(recipientChildId,recipient)=>{
         // The new profile enters the family context on the next render.
         onChange({...card,recipientChildId,recipient});
         show(false);
@@ -133,17 +131,72 @@ function Recipient({card,onChange,menu}:Props&{menu:PeopleMenu}) {
   </View>;
 }
 
+function ArtistPicker({card,onChange,names}:Pick<Props,'card'|'onChange'>&{names:string[]}){
+  const {childAlbums,children,childName}=useAlbums();
+  const [expanded,show]=useState(false);
+  const artists=artistsOf(card);
+  const linked=artists.filter(a=>a.id);
+  const written=artists.find(a=>!a.id)?.name??'';
+  const options=new Set(childAlbums?children:[]);
+  // Keep old credits removable even if a profile was deleted or hidden.
+  for(const a of linked)if(a.id)options.add(a.id);
+  const add=(id:string,name:string)=>onChange(creditArtists(card,[...artists,{id,name}]));
+  const display=card.artist||'Choose artists or enter a name';
+  const close=()=>{Keyboard.dismiss();show(false);};
+  return <View style={s.personGroup}>
+    <Text style={s.label}>Artist</Text>
+    <View style={s.album}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Artist" accessibilityValue={{text:display}}
+        accessibilityState={{expanded}} style={[s.albumRow,expanded&&tinted()]}
+        onPress={()=>{Keyboard.dismiss();show(!expanded);}}>
+        <Ionicons name="brush-outline" size={22} color={accent()}/>
+        <Text style={[s.label,s.expand]}>{display}</Text>
+        <Ionicons name={expanded?'chevron-up':'chevron-down'} size={19} color={accent()}/>
+      </Pressable>
+      {expanded&&<>
+        {[...options].map(id=>{
+          const selected=linked.find(a=>a.id===id);
+          const name=childName(id)||selected?.name||'Saved artist';
+          return <Pressable key={id} accessibilityRole="checkbox" accessibilityLabel={name}
+            accessibilityState={{checked:!!selected}} style={[s.albumRow,s.divider,selected&&tinted()]}
+            onPress={()=>selected?onChange(creditArtists(card,artists.filter(a=>a.id!==id))):add(id,name)}>
+            <ChildAvatar id={id} name={name} size={30}/>
+            <Text style={[s.label,s.expand]}>{name}</Text>
+            <Ionicons name={selected?'checkmark-circle':'ellipse-outline'} size={22} color={selected?accent():'#967F73'}/>
+          </Pressable>;
+        })}
+        {childAlbums&&<ChildPicker artist albums={names} onRecipientCreated={add}/>}
+        <View style={[s.divider,s.createForm]}>
+          <Text style={s.label}>Enter another name</Text>
+          <TextInput value={written} accessibilityLabel="Artist name" placeholder="Name or nickname"
+            placeholderTextColor="#806f67" style={s.input} maxLength={100} returnKeyType="done" onSubmitEditing={close}
+            onChangeText={name=>onChange(creditArtists(card,name?[...linked,{name}]:linked))}/>
+        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Done choosing artists"
+          style={[s.albumRow,s.divider,{justifyContent:'center'}]} onPress={close}>
+          <Text style={[s.label,{color:accent()}]}>Done</Text>
+        </Pressable>
+      </>}
+    </View>
+  </View>;
+}
+
 export default function Organize({card, cards, onChange}: Props) {
   const [open, setOpen] = useState(false);
   const [row,show]=useState<number|null>(null);
   const demo=!!card.sampleGroup;
   const contacts=React.useMemo(()=>distinctNames(cards.filter(c=>!!c.sampleGroup===demo).flatMap(correspondents))
     .filter(n=>!['Me','Unknown'].includes(n)).sort(albumOrder.compare),[cards,demo]);
-  const menu:PeopleMenu={names:contacts,demo,row,show};
   const [creating, setCreating] = useState(false);
   const [more, expand] = useState(false);
   const [tagText, typeTags] = useState((card.tags ?? []).join(', '));
-  const {label,childName}=useAlbums();
+  const {label,childName,children,birthdays,childAlbums}=useAlbums();
+  const menu:PeopleMenu={names:contacts,demo,row,show};
+  const senderMenu:PeopleMenu=card.sent?{...menu,
+    names:distinctNames(['Me',...children.map(childName),...contacts]),
+  }:menu;
+  const art=card.format==='artwork';
+  const artistIds=art?artistsOf(card).flatMap(a=>a.id&&children.includes(a.id)?[a.id]:[]):[];
   const currentName=card.recipientChildId?childName(card.recipientChildId):'';
   React.useEffect(()=>{
     if(!card.sent&&currentName&&currentName!==card.recipient)onChange({...card,recipient:currentName});
@@ -155,9 +208,9 @@ export default function Organize({card, cards, onChange}: Props) {
     const albums = selected.includes(name) ? selected.filter(n => n !== name) : [...selected, name];
     patch({albums,album:albums[0]??''});
   };
-  const senders = [card.sender, ...(card.additionalSenders ?? [])];
+  const senders = [card.sender, ...(card.additionalSenders ?? [])].map(name=>name.trim().toLowerCase()==='unknown'?'':name);
   const setSenders = ([sender, ...additionalSenders]: string[]) => onChange(changeSenders(card,sender,additionalSenders));
-  const field = (key: 'title'|'date'|'recipient'|'occasion'|'event'|'relationship'|'memory'|'gift'|'reminder', label:string, placeholder='') =>
+  const field = (key: 'medium'|'title'|'date'|'recipient'|'occasion'|'event'|'relationship'|'memory'|'gift'|'reminder', label:string, placeholder='') =>
     <View key={key} style={s.field}>
       <Text style={s.label}>{label}</Text>
       <TextInput value={card[key]??''} accessibilityLabel={label} placeholder={placeholder} placeholderTextColor="#806f67"
@@ -165,6 +218,19 @@ export default function Organize({card, cards, onChange}: Props) {
         onChangeText={value => patch({[key]:value})} style={[s.input, key==='memory'&&s.large]}/>
     </View>;
   return <View style={s.container}>
+    {art?<>
+
+      <Text style={s.heading}>About the artwork</Text>
+      {field('title','Title','My first rainbow')}
+      <ArtistPicker card={card} names={names} onChange={onChange}/>
+      {field('date','Date created or year','YYYY-MM-DD')}
+      {artistIds.map(id=>{
+        const age=ageAt(birthdays.get(id),card.date);
+        return age?<Text key={id} style={s.note}>{artistIds.length>1?childName(id)+' · ':''}Age when made · {age}</Text>:null;
+      })}
+      {field('medium','Medium','Crayon, watercolor, collage…')}
+      {field('memory','Notes','What’s the story behind this piece?')}
+    </>:<>
     <Text style={s.heading}>Organize card</Text>
     <View style={s.row}>
       {['Received','Sent'].map((label,index) => {
@@ -173,7 +239,7 @@ export default function Organize({card, cards, onChange}: Props) {
           style={[s.direction,card.sent===sent&&filled()]} onPress={() => {
             show(null);
             if(card.sent!==sent)patch({sent,sender:card.recipient??'',
-              recipient:!sent&&card.sender==='Me'?'':card.sender,
+              recipient:!sent&&senders[0]==='Me'?'':senders[0],
               recipientChildId:sent||card.sender===currentName?card.recipientChildId:undefined,
               thank:false,thanked:false});
           }}>
@@ -191,12 +257,13 @@ export default function Organize({card, cards, onChange}: Props) {
           <Text style={[s.label,{color:accent()}]}>Add sender</Text>
         </Pressable>
       </View>
-      {senders.map((name,i)=><PeopleField key={i} menu={menu} index={i} value={name}
+      {senders.map((name,i)=><PeopleField key={i} menu={senderMenu} index={i} value={name}
         change={value=>setSenders(senders.map((n,j)=>i===j?value:n))}
         remove={senders.length>1?()=>setSenders(senders.filter((_,j)=>j!==i)):undefined}/>)}
     </View>
     <Recipient key={card.sent?'sent':'received'} menu={menu} card={card} cards={cards} onChange={onChange}/>
     <View style={s.row}>{field('date','Date or year','YYYY-MM-DD')}{field('occasion','Occasion','Birthday')}</View>
+    </>}
     {!validDate(card.date)&&<Text style={s.error}>Enter a year or a full date, e.g. 2025 or 2025-12-25.</Text>}
     <View style={{gap:6}}>
       <Text style={s.label}>Albums</Text>
@@ -230,7 +297,7 @@ export default function Organize({card, cards, onChange}: Props) {
                 color={checked?accent():'#967F73'} />
             </Pressable>;
           })}
-          {creating&&<CoverEditor names={names} close={()=>setCreating(false)}
+          {creating&&<CoverEditor names={names} artwork={art} preselected={childAlbums?artistIds:undefined} close={()=>setCreating(false)}
             finish={name=>{toggle(name);setCreating(false);setOpen(false);}}/>}
             <Pressable accessibilityRole="button" accessibilityLabel="Create new album"
               style={[s.albumRow,s.divider]} onPress={()=>setCreating(true)}>
@@ -239,13 +306,14 @@ export default function Organize({card, cards, onChange}: Props) {
             </Pressable>
         </>}
       </View>
-      <Text style={s.note}>{selected.length ? 'Choose as many as you like.' : 'In Other until you choose an album.'}</Text>
+      <Text style={s.note}>{!selected.length?'In Other until you choose an album.':
+        artistIds.length?'These albums will appear under '+artistIds.map(childName).join(' & ')+'.':'Choose as many as you like.'}</Text>
     </View>
-    <SenderPrompts card={card}/>
+    {!art&&<SenderPrompts card={card}/>}
     <View style={s.wrap}>
       <Choice text="Favorite" selected={card.favorite} press={()=>patch({favorite:!card.favorite})}/>
-      {!card.sent&&<Choice text="Send a thank-you" selected={card.thank} press={()=>onChange(statusFor({...card,thank:!card.thank}))}/>}
-      {!card.sent&&card.thank&&!individual(card)&&<Choice text="Thank-you sent" selected={card.thanked} press={()=>patch({thanked:!card.thanked})}/>}
+      {!art&&!card.sent&&<Choice text="Send a thank-you" selected={card.thank} press={()=>onChange(statusFor({...card,thank:!card.thank}))}/>}
+      {!art&&!card.sent&&card.thank&&!individual(card)&&<Choice text="Thank-you sent" selected={card.thanked} press={()=>patch({thanked:!card.thanked})}/>}
     </View>
     {card.thank&&!card.sent&&<>
       <NoteMode card={card} update={onChange}/>
@@ -253,10 +321,10 @@ export default function Organize({card, cards, onChange}: Props) {
       {field('gift','Gift','Optional')}{field('reminder','Reminder','e.g. January 6')}
       <Text style={s.note}>No notifications are sent in the preview.</Text>
     </>}
-    <Pressable style={s.more} onPress={()=>expand(!more)} accessibilityRole="button" accessibilityState={{expanded:more}}>
+    {!art&&<Pressable style={s.more} onPress={()=>expand(!more)} accessibilityRole="button" accessibilityState={{expanded:more}}>
       <Text style={[s.label,{flex:1}]}>Event, relationship, tags &amp; memories</Text>
       <Ionicons name={more?'chevron-up':'chevron-down'} size={19} color={accent()}/>
-    </Pressable>
+    </Pressable>}
     {more&&<>
       {field('event','Event','Our first Christmas')}{field('relationship','Relationship','Family')}
       <View style={s.field}>

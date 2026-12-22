@@ -1,3 +1,4 @@
+import {artworkAlbums,creditArtists,childMemories} from '../src/fold/artwork.ts';
 import {ApiError} from '../src/lib/userErrors.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -144,4 +145,69 @@ test('failed album catalog is not writable before a successful retry',async()=>{
   offline=false;await book.list();
   assert.equal(book.catalogReady,true);
   assert.equal(book.entries.get(row.id).version,4);
+});
+
+test('artwork, extra views, edits and child dates survive a fresh Worker client',async t=>{
+  const {draftWorker}=await import('../api/tests/draft-worker.mjs');
+  const {mf}=await draftWorker();
+  t.after(()=>mf.dispose());
+  const request=async(path,method='GET',body)=>{
+    const image=path.includes('/images/');
+    const response=await mf.dispatchFetch('http://local/api/drafts'+path,{method,headers:{
+      'test-user':'test-account','Content-Type':image?'image/jpeg':'application/json'},
+      body:image?body:JSON.stringify(body)});
+    if(!response.ok)throw new ApiError(response.status);
+    return image&&method==='GET'?response.arrayBuffer():response.json();
+  };
+  const book=new DraftBook(id,request);
+  const piece={...card,format:'artwork',artistId:'child-one',artist:'First',medium:'Crayon',date:'2026-03-04',
+    images:[{...photo,width:1536,height:1024,uri:'data:image/jpeg;base64,'+readFileSync(new URL('../assets/fold/rainbow.jpg',import.meta.url)).toString('base64')},photo],
+    faceLabels:['Artwork','Detail 1']};
+  const key=id(),catalog='foldkeep-albums-v1';
+  const profiles={schema:1,childAlbums:true,birthdays:[['child-one','2020-03-01']],catalog:[['child-one','First'],['child-two','Second']],albums:[],completed:[]};
+  book.put(catalog,profiles);
+  book.put(key,{schema:1,completed:[piece],albums:[]});
+  assert.equal(await book.confirm(catalog),true);
+  assert.equal(await book.confirm(key),true);
+  const artists=[{id:'child-one',name:'First'},{id:'child-two',name:'Second'},{name:'Gran'}];
+  const shared=artworkAlbums(creditArtists({...piece,title:'Rainbow',favorite:true,memory:'First drawing',
+    albums:['First drawings']},artists),new Map(),new Map(profiles.catalog),id);
+  book.updateSaved(shared.card,false,shared.created);
+  assert.equal(await book.confirm(key),true);
+  const fresh=new DraftBook(id,request);
+  await fresh.list();
+  assert.deepEqual(await fresh.open(catalog),profiles);
+  const reopened=await fresh.open(key);
+  const saved=reopened.completed[0];
+  assert.deepEqual(reopened.albums,shared.created);
+  assert.equal(saved.album,shared.created[0][0]);
+  assert.deepEqual(reopened.albums[0][1].children,['child-one','child-two']);
+  assert.equal(saved.format,'artwork');
+  assert.equal(saved.title,'Rainbow');
+  assert.equal(saved.favorite,true);
+  assert.deepEqual(saved.artists,artists);
+  assert.equal(saved.artist,'First & Second & Gran');
+  assert.equal(saved.artistId,undefined);
+  for(const id of ['child-one','child-two'])assert.deepEqual(childMemories([saved],id),[saved]);
+  assert.equal(saved.medium,piece.medium);
+  assert.equal(saved.memory,'First drawing');
+  assert.equal(saved.images.length,2);
+  assert.equal(saved.images[0].width,1536);
+  assert.ok(saved.images[0].uri===piece.images[0].uri);
+});
+
+test('temporary catalog read failure recovers without a restart or replaying writes',async()=>{
+  const row={id:'foldkeep-albums-v1',summary:{kind:'catalog',title:'Albums',subtitle:'',cards:0},version:3,updatedAt:1};
+  const data={schema:1,albums:[],catalog:[['a','Mia']],completed:[],people:{groups:['School'],rows:[]}};
+  let reads=0;
+  const book=new DraftBook(id,async(path,method='GET')=>{
+    assert.equal(method,'GET');
+    if(!path)return {drafts:[row]};
+    if(++reads===1)throw new ApiError(503);
+    return {...row,imageIds:[],payload:{snapshot:data}};
+  });
+  await book.list();
+  assert.equal(reads,2);
+  assert.equal(book.catalogReady,true);
+  assert.deepEqual(book.takeIncoming().snapshots,[data]);
 });

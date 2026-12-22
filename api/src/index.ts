@@ -1,3 +1,4 @@
+import promotions from './routes/promotions';
 import account,{eraseAccounts} from './routes/account';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
@@ -83,6 +84,7 @@ app.use('/api/*',async(c,next)=>{
   return next();
 });
 app.route('/api/onboarding/v1',onboarding);
+app.route('/api/promotions',promotions);
 app.route('/api/account',account);
 // API Routes
 app.route('/api/reminders', reminders);

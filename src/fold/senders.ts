@@ -18,11 +18,18 @@ export function distinctNames(values: string[]) {
 
 export function senderNames(card: Card) {
   const names = distinctNames([card.sender, ...(card.additionalSenders ?? [])]);
-  return names.length ? names : [card.sent ? 'Me' : 'Unknown'];
+  return names.filter(name=>senderKey(name)!=='unknown');
 }
 
 export function correspondents(card: Card) {
-  return card.sent ? [card.recipient?.trim() || 'Unknown'] : senderNames(card);
+  if(card.format==='artwork')return [];
+  if(!card.sent)return senderNames(card);
+  const recipient=card.recipient?.trim();
+  return recipient&&senderKey(recipient)!=='unknown'?[recipient]:[];
+}
+
+export function peopleNames(cards:Card[]){
+  return distinctNames(cards.flatMap(correspondents)).filter(name=>senderKey(name)!=='unknown');
 }
 
 export function joinedNames(names: string[]) {
@@ -34,13 +41,21 @@ export function person(card: Card) {
   return joinedNames(correspondents(card));
 }
 
+export function cardByline(card:Card){
+  const recipient=card.sent&&person(card);
+  if(recipient)return 'To '+recipient;
+  const from=joinedNames(senderNames(card));
+  return from?'From '+from:'';
+}
+
 export function normalizeSenders(card: Card) {
-  const [sender, ...additionalSenders] = senderNames(card);
+  const [sender='', ...additionalSenders] = senderNames(card);
   return {sender, additionalSenders};
 }
 
 export function greeting(card: Card) {
-  return 'Dear ' + joinedNames(senderNames(card)) + ',';
+  const names=joinedNames(senderNames(card));
+  return names?'Dear '+names+',':'Hello,';
 }
 
 // Refresh a generated salutation after editing the senders. Never change a
@@ -55,7 +70,7 @@ export function updatedDraft(previous: Card, next: Card) {
 // Retain notes by full sender name, not row number. Removing or reordering
 // a sender must never move private correspondence to someone else.
 const senderKey=(name:string)=>name.normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase();
-export const individual=(card:Card)=>card.thankMode==='individual';
+export const individual=(card:Card)=>card.thankMode==='individual'&&senderNames(card).length>0;
 export function activeNotes(card:Card){
   const stored=new Map(card.individualNotes?.map(note=>[senderKey(note.name),note]));
   return senderNames(card).map(name=>{

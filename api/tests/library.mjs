@@ -1,3 +1,4 @@
+import {createHmac} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {build} from 'esbuild';
@@ -42,6 +43,60 @@ try{
     assert.equal(new URL(url).origin,'https://local.test');
     return api.worker.fetch(new Request(url,options),env);
   };
+  env.PROMO_KEY='test';
+  const promo=(action,code,token,preview=true)=>fetch('https://local.test/api/promotions'+action,{
+    method:code?'POST':'GET',body:code?JSON.stringify({code,preview,userId:'other'}):undefined,
+    headers:token?{Authorization:'Bearer '+token}:{}
+  });
+  const free=async token=>(await (await promo('',null,token)).json()).free;
+  for(const [code,offer] of [['123456','free'],['012345','annual_promo']]){
+    const hash=createHmac('sha256',env.PROMO_KEY).update(code).digest();
+    await DB.prepare('INSERT INTO promotion_codes(digest,offer) VALUES (?,?)')
+      .bind(Buffer.from(hash).toString('hex'),offer).run();
+    assert.deepEqual(await (await promo('/check',' '+code.toLowerCase())).json(),{offer});
+    assert.equal((await promo('/redeem',code)).status,401);
+  }
+  assert.equal((await promo('/check','555555')).status,404);
+  assert.equal((await promo('/check','123456',null,false)).status,404);
+  assert.equal((await promo('/redeem','123456','other',false)).status,404);
+  env.ENVIRONMENT='production';
+  env.PROMO_LIMIT={limit:async()=>({success:false})};
+  assert.equal((await promo('/check','012345')).status,429);
+  env.PROMO_LIMIT={limit:async()=>({success:true})};
+  assert.equal((await promo('/redeem','123456','other')).status,403);
+  env.CLERK_SECRET_KEY='test';env.ADMIN_EMAILS='admin@example.test';
+  assert.equal((await promo('/redeem','123456','user_admin')).status,200);
+  assert.equal(await free('user_admin'),true);
+  assert.equal(await free('other'),false);
+  env.ENVIRONMENT='test';
+  assert.equal(await free('owner'),false);
+  assert.equal((await promo('/redeem','012345','other')).status,200);
+  assert.equal(await free('other'),false);
+  for(let i=0;i<2;i++)assert.equal((await promo('/redeem','123456','owner')).status,200);
+  assert.equal(await free('owner'),true);
+  assert.equal(await free('other'),false);
+  await DB.prepare('UPDATE promotion_codes SET enabled=0').run();
+  assert.equal((await promo('/redeem','123456','other')).status,404);
+  assert.equal(await free('owner'),true);
+  const reviews=async()=>{
+    const res=await fetch('https://local.test/api/onboarding/v1/reviews',{});
+    assert.equal(res.status,200);
+    assert.equal(res.headers.get('cache-control'),'no-store');
+    return (await res.json()).reviews;
+  };
+  await DB.prepare("INSERT INTO onboarding_reviews(quote) VALUES ('draft')").run();
+  assert.deepEqual(await reviews(),[]);
+  const published=[];
+  for(let n=1;n<=6;n++){
+    const quote='Test '+n,author=n%2?'Byline':null;
+    await DB.prepare('INSERT INTO onboarding_reviews(quote,author,approved_at) VALUES (?,?,?)')
+      .bind(quote,author,n).run();
+    published.unshift({quote,author});
+    assert.deepEqual(await reviews(),n<3?[]:published.slice(0,5));
+  }
+  await DB.prepare('UPDATE onboarding_reviews SET approved_at=NULL WHERE approved_at>2').run();
+  assert.deepEqual(await reviews(),[]);
+
   const track=(action,id,token)=>fetch('https://local.test/api/onboarding/v1/'+action,{
     method:'POST',body:JSON.stringify({id}),headers:token?{Authorization:'Bearer '+token}:{}
   }).then(r=>r.status);
@@ -115,6 +170,7 @@ try{
   await assert.rejects(cards.list(),{status:401});
   await api.eraseAccounts(env,Date.now()+360000);
   assert.equal(deleted,true);
+  assert.equal(await free("owner"),false);
   assert.equal((await (await report('user_admin')).json()).results[0].signups,0);
   assert.equal((await env.IMAGES.list()).objects.length,0);
   assert.equal((await cards.list()).length,0);

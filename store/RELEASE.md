@@ -39,3 +39,13 @@ eas build --local --platform ios --profile production --freeze-credentials --non
 ```
 
 Verify the distribution certificate, production push entitlement, Apple sign-in entitlement, team, bundle ID and version before delivery. Sign-in uses Clerk email codes or a password, Google with the `card-app://home` callback, and native Apple authentication on iOS. The web app offers email and Google. Test the production flow on an iPhone. The app registers a device token when the user grants notification permission and enables reminders.
+
+## Release notes and prompts
+
+For every update, write the changes in the App Store version’s What’s New field. The iOS app reads the public listing for app 6849553481. It caches the notes by version and displays them on Home after an upgrade. It waits 31 days after offering an update before asking again. The native rating request requires 50 personal memory opens and runs at most once per version and once in 30 days. Apple controls whether the prompt appears. Demo opens do not count.
+
+To lay out the store pages, supply the original iPhone and iPad captures named DEVICE-memories-TAB.png for cards, home, albums and people. Run the following command from the repo root with an existing output folder.
+
+```sh
+swift store/StorePages.swift "$HOME/Downloads/FoldKeep/screenshots" "$OUTPUT"
+```

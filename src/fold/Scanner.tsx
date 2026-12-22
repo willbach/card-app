@@ -1,3 +1,7 @@
+import {StatusBar} from 'expo-status-bar';
+import {HintTarget} from './Hints';
+import type {AlbumBackup} from './Covers';
+import {byline} from './artwork';
 import {confirmBack} from './confirmBack';
 import {useEdgeBack} from './EdgeBack';
 import {CardPhoto} from './CardPhoto';
@@ -29,22 +33,23 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Picker from 'expo-image-picker';
 import * as Files from 'expo-file-system/legacy';
 import { Ionicons } from '@expo/vector-icons';
-import { normalizeSenders, person } from './senders';
+import { normalizeSenders, cardByline } from './senders';
 import ReviewPhoto from './ReviewPhoto';
 import {insideHint} from './cropGeometry';
 import Crease, {centered} from './Crease';
 import Crop, {detectInside,detectPair,cropPair,type CapturedPhoto,type CropEdit} from './Crop';
 import EditDetails from './EditDetails';
 import Organize, { validDate } from './Organize';
-import { Card, images, colors, fonts } from './shared';
+import { birthday, Card, images, colors, fonts } from './shared';
 
-const formats = { folded: 'Folded card', top: 'Top-fold card', postcard: 'Postcard', photo: 'Photo card', invitation: 'Invitation or multi-page card' };
+const formats = { artwork:'Artwork', folded: 'Folded card', top: 'Top-fold card', postcard: 'Postcard', photo: 'Photo card', invitation: 'Invitation or multi-page card' };
 type Format = keyof typeof formats;
 // Instructional artwork is never a capture. Only an in-memory photo returned by
 // the camera or gallery and accepted on the confirmation screen can enter a face.
 type Picture = CapturedPhoto;
 
 function faceLabels(format:Format) {
+  if(format==='artwork')return ['Artwork'];
   return ['Front',...(format==='folded'?['Inside left','Inside right']:
     format==='top'?['Inside top','Inside bottom']:[]),'Back'];
 }
@@ -52,7 +57,7 @@ function faceLabels(format:Format) {
 function savedFaces(card:Card):Face[] {
   const labels=card.faceLabels??faceLabels(card.format);
   return card.images.map((original,i)=>({
-    original,label:labels[i]??'Page '+(i+1),extra:!!labels[i]?.startsWith('Insert '),turns:0,
+    original,label:labels[i]??'Page '+(i+1),extra:card.format==='artwork'?i>0:!!labels[i]?.startsWith('Insert '),turns:0,
   }));
 }
 
@@ -122,13 +127,6 @@ const postcardArt={
   front:require('../../assets/fold/postcard-front.jpg'),
   back:require('../../assets/fold/postcard-back.jpg'),
 };
-const birthday={
-  front:require('../../assets/fold/sophie.jpg'),
-  inside:require('../../assets/fold/birthday-left.jpg'),
-  message:require('../../assets/fold/note-sophie.jpg'),
-  back:require('../../assets/fold/birthday-back.jpg'),
-};
-
 function GuideExample({label,width,wide,photo,postcard}:{label:string;width:number;wide:boolean;photo:boolean;postcard:boolean}) {
   if(postcard)return <Image source={label==='Front'?postcardArt.front:postcardArt.back}
     accessibilityLabel={label+' example'} style={{width,aspectRatio:1.5}} contentFit="contain" cachePolicy="none"/>;
@@ -170,15 +168,28 @@ function Button({ text, press, outline = false }: { text: string; press: () => v
     </Pressable>
   );
 }
+const lensColor = '#39241d';
+
+function ScannerBackground({setColor}:{setColor:(color:string)=>void}) {
+  React.useLayoutEffect(()=>{
+    setColor(lensColor);
+    return ()=>setColor('');
+  },[setColor]);
+  return <StatusBar style="light"/>;
+}
+
 export default function Scanner({
+  setBackground,
   onClose,
   onSave,
   route,
   cards,
   existing,
   initialAlbum,
-  suspended=false, resumeId,saveExit,
+  suspended=false, resumeId,saveExit,guestSave,
 }: {
+  setBackground:(color:string)=>void;
+  guestSave?:(scan:Snapshot)=>void;
   resumeId?:string;saveExit?:(cloud:boolean)=>void;
   existing?:Card;
   initialAlbum?:string;
@@ -203,6 +214,8 @@ export default function Scanner({
     [batch, setBatch] = useState(start?.batch??false),
     [count, setCount] = useState(start?.count??0);
   const [later,setLater]=useState(start?.later??false);
+  const art=format==='artwork';
+  const [choosingType,chooseType]=useState(!start&&!existing);
   const defer=batch&&later;
   const [queue,setQueue]=useState<Card[]>(start?.queue??[]);
   const [position,setPosition]=useState(start?.position??0);
@@ -219,7 +232,7 @@ export default function Scanner({
   const [photoTurns,setPhotoTurns]=useState(start?.photoTurns??0);
   const [both,setBoth]=useState(start?.both??false);
   const [pending,verify]=useState<Pending|null>(start?.pending??null);
-  const [checking,check]=useState(false);
+  const [checking,check]=useState<0|1|null>(null);
   const [viewfinder,sizeFinder]=useState({width:0,height:0});
   const [addingBack,setAddingBack] = useState(start?.addingBack??false);
   const [adding,setAdding] = useState(start?.adding??false);
@@ -258,8 +271,23 @@ export default function Scanner({
       albums:backup([...finished.current,...queue,...(draft?[draft]:[])])};
     book.put(scanId,snapshot.current);
   },[stage,format,batch,later,count,queue,position,draft,faces,index,photoTurns,both,pending,initialAlbum,retake,adding,addingBack,deleting,originals,scanId]);
+  function requestAccount(scan:Snapshot){
+    Keyboard.dismiss();
+    setDiscard(null);
+    const message='Create an account or sign in to save this scan to your private collection. Your photos stay on this device until you sign in.';
+    const proceed=()=>guestSave?.(scan);
+    if(Platform.OS==='web'){
+      if(window.confirm(message))proceed();
+      return;
+    }
+    Alert.alert('Save your scan',message,[
+      {text:'Keep editing',style:'cancel'},
+      {text:'Continue to account',onPress:proceed},
+    ]);
+  }
   async function pause(){
     if(lock.current||leaving.current)return;
+    if(guestSave&&snapshot.current)return requestAccount(snapshot.current);
     lock.current=true;
     Keyboard.dismiss();
     setDiscard(null);
@@ -273,10 +301,10 @@ export default function Scanner({
       if(!leaving.current){lock.current=false;setPausing(false);}
     }
   }
-  function finish(){
+  function finish(created:AlbumBackup=[]){
     leaving.current=true;
     if(finished.current.length){
-      book.put(scanId,{schema:1,completed:finished.current,albums:backup(finished.current)});
+      book.put(scanId,{schema:1,completed:finished.current,albums:[...backup(finished.current),...created]});
       void book.flush(scanId);
     }else if(!existing)void book.discard(scanId);
   }
@@ -307,7 +335,7 @@ export default function Scanner({
     return ()=>video.removeEventListener('loadeddata',firstFrame);
   },[live]);
   const labels = faceLabels(format);
-  const nextInsert='Insert '+(Math.max(0,...faces.filter(f=>f.extra).map(f=>Number(f.label.split(' ')[1])))+1);
+  const nextInsert=(art?'Detail ':'Insert ')+(Math.max(0,...faces.filter(f=>f.extra).map(f=>Number(f.label.split(' ')[1])))+1);
   const hasBack=faces[faces.length-1]?.label==='Back';
   const insertAt=faces.length-(hasBack?1:0);
   const target=addingBack?'Back':adding?nextInsert:retake||originals?faces[index].label:labels[index];
@@ -316,7 +344,7 @@ export default function Scanner({
   const offerPair=(hint==='left'||hint==='top')&&!retake&&!adding&&!originals;
   const split=offerPair&&both;
   const vertical=format==='top';
-  const keepOrientation=format==='postcard'||split||hint==='left'||hint==='right';
+  const keepOrientation=art||format==='postcard'||split||hint==='left'||hint==='right';
   const patchFace=(i:number,patch:Partial<Face>)=>setFaces(old=>old.map((f,j)=>i===j?{...f,...patch}:f));
   function reorder(i:number,offset:number) {
     const next=faces.slice();
@@ -378,16 +406,17 @@ export default function Scanner({
     }
     if(position+1<queued){showDetails(position+1);return;}
     if(lock.current)return;
-    lock.current=true;
     const batchCards=queue.map(card=>({...card,...normalizeSenders(card),
       title:card.title.trim()||formats[card.format],recipient:card.recipient?.trim()}));
+    if(guestSave)return requestAccount({schema:1,completed:batchCards,albums:backup(batchCards)});
+    lock.current=true;
     finished.current=[...finished.current,...batchCards];
     batchCards.forEach(onSave);
     abandon();
   }
   function back() {
     if (lock.current) return;
-    if(checking){check(false);return;}
+    if(checking!==null){check(null);return;}
     if(discard){setDiscard(null);return;}
     if(removing!==null){setRemoving(null);return;}
     if(live){rejectPhoto();return;}
@@ -415,8 +444,12 @@ export default function Scanner({
       setRemoving(null);
       reviewBatch.current=batch;
       reviewLater.current=later;
+      if(art){setDiscard('close');return;}
       go('choose');
       return;
+    }
+    if(stage==='choose'&&!draft&&!queued&&!count&&!choosingType){
+      chooseType(true);return;
     }
     if(stage==='choose'&&draft){
       setDiscard(queued?'partial':'close');
@@ -426,6 +459,7 @@ export default function Scanner({
     if(stage==='choose'&&queued){setDiscard('queue');return;}
     if (stage === 'lens') {
       if(faces.length){setDiscard('partial');return;}
+      if(art){chooseType(true);setFormat('folded');}
       reset('choose');
       return;
     }
@@ -442,7 +476,8 @@ export default function Scanner({
         old ?? {
           id: 'draft',
           sender: '',
-          title: format==='invitation'?'Invitation':formats[format],
+          ...(art&&albums.childAlbums&&albums.filter?.length===1?{artistId:albums.filter[0],artist:albums.childName(albums.filter[0])}:{}),
+          title: art?'':format==='invitation'?'Invitation':formats[format],
           format,
           images: [],
           date: new Date(+now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
@@ -458,10 +493,10 @@ export default function Scanner({
     setRetake(false);
     go('review');
   }
-  const acceptPhoto = () => {
+  const acceptPhoto = (edit=pending?.edit) => {
     if(lock.current||!pending?.confirmed||(split&&!pending.pair))return;
     const next=faces.slice();
-    const face={original:pending.original,edit:pending.edit,turns:photoTurns,label:target,extra:(adding&&!addingBack)||((retake||!!originals)&&faces[index].extra)};
+    const face={original:pending.original,edit,turns:photoTurns,label:target,extra:(adding&&!addingBack)||((retake||!!originals)&&faces[index].extra)};
     if(split&&pending.pair) {
       next[index]={...face,edit:pending.pair[0]};
       next[index+1]={...face,label:labels[index+1],edit:pending.pair[1]};
@@ -581,22 +616,25 @@ export default function Scanner({
         onClose();
         return;
       }
-      const card = {
+      const captured = {
         ...draft,
         id: randomUUID(),
         images: committed,
         faceLabels: faces.map(f=>f.label),
         title: draft.title.trim() || formats[format],
         // Leave unfilled sender rows blank until the deferred details step.
-        ...(defer?{}:normalizeSenders(draft)),
+        ...(defer||art?{}:normalizeSenders(draft)),
         recipient: draft.recipient?.trim(),
       };
       if(defer){
         // Keep independently encoded photos and metadata in memory until final confirmation.
-        setQueue(old=>[...old,card]);
+        setQueue(old=>[...old,captured]);
         reset('choose');
         return;
       }
+      // Include new covers in this snapshot before React publishes the catalog update.
+      const {card,created}=albums.fileArtwork(captured,!!guestSave);
+      if(guestSave)return requestAccount({schema:1,completed:[card],albums:[...backup([card]),...created]});
       setFaces([]);
       setDraft(card);
       finished.current=[...finished.current,card];
@@ -604,7 +642,7 @@ export default function Scanner({
       if (batch) {
         setCount(count + 1);
         reset('choose');
-      } else {finish();go('saved');}
+      } else {finish(created);go('saved');}
     } catch {
       Alert.alert('Could not rotate photo', 'Your scans are still here. Please try again.');
     } finally {
@@ -616,7 +654,7 @@ export default function Scanner({
     return <View style={s.confirm}>
       <Ionicons name="trash-outline" size={40} color="#934952"/>
       <Text style={s.title}>Delete this photo?</Text>
-      <Text style={[s.text,{textAlign:'center'}]}>You can undo until you replace {faces[preview].label}. All other photos and card details will stay as they are.</Text>
+      <Text style={[s.text,{textAlign:'center'}]}>You can undo until you replace {faces[preview].label}. All other photos and details will stay as they are.</Text>
       <View style={{width:'100%',gap:10}}>
         <Button text="Keep photo" press={()=>setDiscard(null)}/>
         <Button text="Delete photo" outline press={()=>replacePhoto(true)}/>
@@ -637,19 +675,36 @@ export default function Scanner({
     return <View style={s.confirm}>
       <Ionicons name="albums-outline" size={40} color={accent()}/>
       <Text style={s.title}>Discard this scan?</Text>
-      <Text style={[s.text,{textAlign:'center'}]}>You’ll lose this card’s scans and unsaved details.{queued?' Your queued cards will stay in the batch.':''}</Text>
+      <Text style={[s.text,{textAlign:'center'}]}>You’ll lose these photos and unsaved details.{queued?' Your queued cards will stay in the batch.':''}</Text>
       <View style={{width:'100%',gap:10}}>
         <Button text="Save & exit" press={pause}/>
         <Button text="Keep draft" outline press={()=>setDiscard(null)}/>
-        <Button text={discard==='start'?'Discard & start over':discard==='partial'?'Discard this card':'Discard & close'} outline
-          press={()=>discard==='start'?reset('lens'):discard==='partial'?reset('choose'):abandon()}/>
+        <Button text={discard==='start'?'Discard & start over':discard==='partial'?'Discard this memory':'Discard & close'} outline
+          press={()=>{
+            if(discard==='partial'&&art){setFormat('folded');chooseType(true);}
+            if(discard==='start')reset('lens');else if(discard==='partial')reset('choose');else abandon();
+          }}/>
       </View>
     </View>;
   }
-  if(checking&&pending)return <Crop original={pending.original} turns={photoTurns} previous={pending.edit}
-    label={target} cancel={()=>check(false)} apply={edit=>{
-      verify({...pending,edit,confirmed:true,automatic:false});
-      check(false);
+  if(stage==='lens'&&art&&pending)return <>
+    {strip}
+    <Crop artwork original={pending.original} turns={photoTurns} label={target}
+      review={{rotate:()=>setPhotoTurns(t=>(t+1)%4),undoDelete:deleting?()=>{
+        rejectPhoto();cancelReplacement();
+      }:undefined}}
+      cancel={rejectPhoto} apply={acceptPhoto}/>
+  </>;
+  if(checking!==null&&pending)return <Crop original={pending.original} turns={photoTurns}
+    previous={pending.pair?pending.pair[checking]:pending.edit}
+    label={pending.pair?labels[checking+1]:target} cancel={()=>check(null)} apply={edit=>{
+      if(pending.pair){
+        const pair:[CropEdit,CropEdit]=[...pending.pair];
+        // Full photo clears this half's crop without changing the other half.
+        pair[checking]=edit??{photo:pending.original,points:[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}]};
+        verify({...pending,pair});
+      }else verify({...pending,edit,confirmed:true,automatic:false});
+      check(null);
     }}/>;
   if (stage === 'lens') {
     const guide=!pending&&!live;
@@ -667,7 +722,7 @@ export default function Scanner({
     const frameAspect=format==='postcard'&&wide?1.5:split?(vertical?.66:1.5):.75;
     const frameWidth=Math.max(1,Math.min(availableW*.94,availableH*frameAspect*.94));
     const pageW=Math.max(1,viewfinder.width/(vertical?1:2)-10);
-    const pageH=Math.max(1,viewfinder.height/(vertical?2:1)-34);
+    const pageH=Math.max(1,viewfinder.height/(vertical?2:1)-42);
     const instruction=vertical?'Hold your phone upright (portrait).':
       compact?'Keep your phone sideways (landscape).':'Turn your phone sideways (landscape).';
     const progress=(split?'Both inside pages':target)+' · '+(split?'2–3':index+1)+' of '+
@@ -679,6 +734,7 @@ export default function Scanner({
     </Pressable>;
     return (
       <View style={[s.lens,compact&&{gap:3,paddingVertical:1}]}>
+        {!suspended&&<ScannerBackground setColor={setBackground}/>}
         {strip}
         <View style={s.line}>
           <Pressable disabled={busy} onPress={back} accessibilityRole="button"
@@ -686,7 +742,7 @@ export default function Scanner({
             <Ionicons color="white" name={captured?'chevron-back':'close'} size={28} />
           </Pressable>
           {compact?<Text style={s.light}>{progress}</Text>:
-          <Text style={[s.lightTitle,deleting&&{fontSize:22}]}>{deleting?(pending?'Check photo':'Replace photo'):pending&&split&&!pending.pair?'Check the crease':pending?'Check your photo':retake ? 'Retake photo' : addingBack?'Add back':adding?'Add a page':'Scan a card'}</Text>}
+          <Text style={[s.lightTitle,deleting&&{fontSize:22}]}>{deleting?(pending?'Check photo':'Replace photo'):pending&&split&&!pending.pair?'Check the crease':pending?'Check your photo':retake ? 'Retake photo' : addingBack?'Add back':art?'Photograph artwork':adding?'Add a page':'Scan a card'}</Text>}
         </View>
         {!compact&&<Text style={s.light}>{progress}</Text>}
         <View style={{flex:1,gap:8,flexDirection:compact?'row':'column'}}>
@@ -694,13 +750,17 @@ export default function Scanner({
           {pending&&split&&!pending.pair&&!busy?<Crease original={pending.original} turns={photoTurns} box={viewfinder}
             top={vertical} guide={pending.guide??centered(vertical)}
             change={guide=>{if(!lock.current){verify({...pending,guide});setNotice('');}}}/>:pending?.pair?<View style={{flexDirection:vertical?'column':'row',alignItems:'center',gap:6}}>
-            {pending.pair.map((edit,i)=><View key={i} style={{alignItems:'center',gap:4}}>
+            {pending.pair.map((edit,i)=><Pressable key={i} disabled={busy} accessibilityRole="button"
+              accessibilityLabel={'Edit crop '+labels[i+1]} onPress={()=>check(i===0?0:1)} style={{alignItems:'center',gap:4}}>
               <View style={{width:pageW,height:pageH,justifyContent:'center',alignItems:'center'}}>
                 <Image source={edit.photo} cachePolicy="none" contentFit="contain"
                   style={{width:rotated?pageH:pageW,height:rotated?pageW:pageH,transform:[{rotate:angle}]}}/>
               </View>
-              <Text style={s.light}>{labels[i+1]}</Text>
-            </View>)}
+              <View style={{flexDirection:'row',alignItems:'center',gap:4}}>
+                <Ionicons name="crop-outline" size={16} color="white"/>
+                <Text style={[s.light,{fontSize:14}]}>{labels[i+1]}</Text>
+              </View>
+            </Pressable>)}
           </View>:pending?(
             <Image source={source(pending.edit?.photo??pending.original)} cachePolicy="none" contentFit="contain"
               style={{width:rotated?viewfinder.height:viewfinder.width,height:rotated?viewfinder.width:viewfinder.height,
@@ -727,15 +787,15 @@ export default function Scanner({
                 cachePolicy="none"
               />
               <View style={{flexDirection:vertical?'column':'row',gap:2}}>
-                {(split?labels.slice(1,3):[target]).map(label=>
+                {art?<Image source={images.rainbow} contentFit="contain" style={{width:exampleW,aspectRatio:1.5}}/>:(split?labels.slice(1,3):[target]).map(label=>
                   <GuideExample key={label} width={exampleW} label={label} wide={wide} photo={format==='photo'} postcard={format==='postcard'&&wide}/>)}
               </View>
             </>
           )}
-          {guide&&<View style={s.example} pointerEvents="none">
+          {guide&&art&&<View style={s.example} pointerEvents="none">
             <Text style={s.exampleLabel}>Example only</Text>
           </View>}
-          {live&&<View
+          {live&&!art&&<View
             pointerEvents="none"
             style={{ position: 'absolute', width:frameWidth,height:frameWidth/frameAspect }}
           >
@@ -760,7 +820,12 @@ export default function Scanner({
             <Text style={[s.light,both===!!i&&{color:accent()}]}>{name}</Text>
           </Pressable>)}
         </View>}
-        {(!!pending||deleting)&&<View style={{flexDirection:'row',justifyContent:'center',alignItems:'center',gap:6}}>
+        {(!!pending||deleting)&&<View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'center',alignItems:'center',gap:6}}>
+          {pending&&!split&&pending.confirmed&&<Pressable disabled={busy} style={s.rotateControl}
+            accessibilityRole="button" onPress={()=>check(0)}>
+            <Ionicons name="crop-outline" size={19} color={colors.ink}/>
+            <Text style={s.text}>{pending.edit?'Edit crop':'Crop'}</Text>
+          </Pressable>}
           {!!pending&&showRotate}
           {pending&&split&&<Pressable disabled={busy} style={s.undo} accessibilityRole="button"
             onPress={()=>{
@@ -776,7 +841,7 @@ export default function Scanner({
           </Pressable>}
         </View>}
         {pending&&split&&<Text style={[s.light,{paddingHorizontal:10}]} accessibilityLiveRegion="polite">
-          {busy?'Checking the fold…':pending.pair?'Check both pages. You can adjust each crop in review.':
+          {busy?'Checking the fold…':pending.pair?'Tap either page to adjust its crop.':
             notice||((pending.suggestion?'Fold found. ':'Line starts in the middle. ')+'Drag the line or either end to the crease.')}
         </Text>}
         {pending&&hint&&!split&&<View style={[s.line,{paddingHorizontal:10}]}>
@@ -784,10 +849,6 @@ export default function Scanner({
             {busy?'Checking the fold…':pending.automatic?'Fold found · '+hint+' page selected.':
               pending.confirmed?'Check the '+hint+' page before saving.':'Check the crop to keep only the '+hint+' page.'}
           </Text>
-          {pending.confirmed&&<Pressable disabled={busy} style={s.undo} accessibilityRole="button"
-            accessibilityLabel="Edit crop" onPress={()=>check(true)}>
-            <Ionicons name="crop-outline" size={18} color="white"/><Text style={s.light}>Edit crop</Text>
-          </Pressable>}
         </View>}
         {pending?<View style={[s.line,{paddingHorizontal:12,gap:10}]}>
           <Pressable disabled={busy} style={s.backPhoto} accessibilityRole="button" onPress={rejectPhoto}><Text style={s.light}>Retake</Text></Pressable>
@@ -795,7 +856,7 @@ export default function Scanner({
             if(busy)return;
             if(split&&!pending.pair)void splitPhoto();
             else if(pending.confirmed)acceptPhoto();
-            else check(true);
+            else check(0);
           }}/>
         </View>:<>
         <Text style={[s.light,{paddingHorizontal:8}]}>
@@ -803,7 +864,7 @@ export default function Scanner({
             ? 'Please wait…'
             : notice || (split?instruction+' Keep all four corners and the crease in frame.':hint
               ? 'Photograph the '+hint+' page. Include the crease on the '+foldSide+'.'
-              : live ? 'Fit the card inside the frame.' : 'Keep all four corners in the photo.')}
+              : art?'Include the whole piece. You can keep its original shape.':live ? 'Fit the card inside the frame.' : 'Keep all four corners in the photo.')}
         </Text>
         <Text style={s.tip}>A plain, dark background helps us find the corners.</Text>
         {guide&&<Text style={s.tip}>You can crop and rotate after taking the photo.</Text>}
@@ -873,7 +934,23 @@ export default function Scanner({
           </View>
         )}
       <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={s.wrap}>
-        {stage === 'choose' ? (
+        {stage==='choose'&&choosingType?<>
+
+          <HintTarget screen="scan"><Text style={s.title}>What would you like to keep?</Text></HintTarget>
+          {(['folded','artwork'] as const).map(kind=>{
+            const drawing=kind==='artwork';
+            return <Pressable key={kind} accessibilityRole="button" onPress={()=>{
+              setFormat(kind);chooseType(false);setBatch(false);setLater(false);
+              if(drawing)reset('lens');
+            }} style={({pressed})=>[s.tile,{width:'100%',padding:18,gap:9,opacity:pressed?.72:1}]}>
+              <Image source={drawing?images.rainbow:birthday.front} contentFit="contain"
+                style={{height:Math.min(height*.17,155),width:'90%',transform:[{rotate:drawing?'3deg':'-4deg'}]}}/>
+              <Text style={s.brand}>{drawing?'Artwork':'Greeting card'}</Text>
+              <Text style={s.small}>{drawing?'Keep a little masterpiece.':'Keep their words and handwriting.'}</Text>
+              <Text style={[s.text,{color:accent()}]}>{drawing?'Photograph artwork':'Scan a card'} →</Text>
+            </Pressable>;
+          })}
+        </>:stage === 'choose' ? (
           <>
             <View>
               <Text style={s.title}>Choose a format</Text>
@@ -890,7 +967,7 @@ export default function Scanner({
               }}/>
             </View>}
             <View style={s.grid}>
-              {(Object.keys(formats) as Format[]).map((f) => (
+              {(Object.keys(formats) as Format[]).filter(f=>f!=='artwork').map((f) => (
                 <Pressable
                   key={f}
                   onPress={() => setFormat(f)}
@@ -953,7 +1030,7 @@ export default function Scanner({
               <Text style={s.title}>{existing?'Edit scans':'Review scans'}</Text>
               <Text style={s.sub} numberOfLines={2}>{existing?existing.title:'Tap a photo to zoom or retake it.'}</Text>
               {existing&&<Text style={[s.small,{textAlign:'center',marginTop:8}]}>
-                {faces.some(face=>!photoUri(face.original))?'Retake a sample page to replace it with your own photo.':'Retake any page. Other photos and card details stay the same.'}
+                {faces.some(face=>!photoUri(face.original))?'Retake a sample page to replace it with your own photo.':'Retake any page. Other photos and details stay the same.'}
               </Text>}
             </View>
             <View style={[s.grid, { flexGrow: 0 }]}>
@@ -980,24 +1057,21 @@ export default function Scanner({
                     <Ionicons name="camera-outline" size={18} color={colors.ink}/>
                     <Text style={s.small}>Retake</Text>
                   </Pressable>}
-                  {!!photoUri(face.original)&&<>
-                  <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel={'Crop '+face.label}
-                    style={s.rotate} onPress={()=>{Keyboard.dismiss();setRemoving(null);setCrop(i);}}>
-                    <Ionicons name={face.edit?'checkmark-circle-outline':'crop-outline'} size={18} color={accent()}/>
-                    <Text style={s.small}>{face.edit?'Edit crop':'Crop'}</Text>
-                  </Pressable>
-                  <Pressable
-                    disabled={busy}
-                    accessibilityRole="button"
-                    accessibilityLabel={'Rotate ' + face.label + ' 90 degrees clockwise'}
-                    style={s.rotate}
-                    onPress={() => patchFace(i,{turns:(face.turns+1)%4})}
-                  >
-                    <Ionicons name="refresh-outline" size={18} color={accent()} />
-                    <Text style={s.small}>Rotate 90°</Text>
-                  </Pressable>
-                  </>}
-                  {!existing&&face.extra&&<View style={s.pageTools}>
+                  {!!photoUri(face.original)&&<View style={s.faceActions}>
+                    <Pressable disabled={busy} accessibilityRole="button"
+                      accessibilityLabel={(face.edit?'Edit crop ':'Crop ')+face.label}
+                      style={s.faceAction} onPress={()=>{Keyboard.dismiss();setRemoving(null);setCrop(i);}}>
+                      <Ionicons name="crop-outline" size={16} color={accent()}/>
+                      <Text style={s.faceLabel}>{face.edit?'Edit':'Crop'}</Text>
+                    </Pressable>
+                    <Pressable disabled={busy} accessibilityRole="button"
+                      accessibilityLabel={'Rotate '+face.label+' 90 degrees clockwise'} style={s.faceAction}
+                      onPress={()=>{Keyboard.dismiss();setRemoving(null);patchFace(i,{turns:(face.turns+1)%4});}}>
+                      <Ionicons name="refresh-outline" size={16} color={accent()}/>
+                      <Text style={s.faceLabel}>90°</Text>
+                    </Pressable>
+                  </View>}
+                  {(!existing||art)&&face.extra&&<View style={s.pageTools}>
                     {removing===i?<>
                       <Pressable style={s.choice} onPress={()=>setRemoving(null)}><Text style={s.small}>Keep</Text></Pressable>
                       <Pressable style={s.choice} disabled={busy} onPress={()=>reorder(i,0)}><Text style={[s.small,{color:'#974750'}]}>Remove</Text></Pressable>
@@ -1019,16 +1093,22 @@ export default function Scanner({
                 </View>
               ))}
             </View>
-            {!hasBack&&<Button text="+ Add back" outline press={()=>{
-              if(busy)return;
-              setIndex(faces.length);setAdding(true);setAddingBack(true);setRetake(false);setRemoving(null);go('lens');
-            }}/>}
+            {(!existing||art||!hasBack)&&<View style={s.pageActions}>
+              {!art&&!hasBack&&<Pressable accessibilityRole="button" disabled={busy} style={s.addPage} onPress={()=>{
+                setIndex(faces.length);setAdding(true);setAddingBack(true);setRetake(false);setRemoving(null);go('lens');
+              }}>
+                <Ionicons name="add" size={17} color={accent()}/>
+                <Text style={[s.small,{color:accent()}]}>Add back</Text>
+              </Pressable>}
+              {(!existing||art)&&<Pressable accessibilityRole="button" disabled={busy} style={s.addPage} onPress={()=>{
+                setIndex(insertAt);setAdding(true);setAddingBack(false);setRetake(false);setRemoving(null);go('lens');
+              }}>
+                <Ionicons name="add" size={17} color={accent()}/>
+                <Text style={[s.small,{color:accent()}]}>{art?'Add another page':'Add page'}</Text>
+              </Pressable>}
+            </View>}
             {!existing&&<>
-            <Button text="+ Add page" outline press={()=>{
-              if(busy)return;
-              setIndex(insertAt);setAdding(true);setRetake(false);setRemoving(null);go('lens');
-            }}/>
-            <Text style={[s.small,{textAlign:'center'}]}>One photo per side. Inserts go before the optional back. Use the arrows to change their order.</Text>
+            <Text style={[s.small,{textAlign:'center'}]}>{art?'Add a close-up or photograph the back if you like.':'One photo per side. Inserts go before the optional back. Use the arrows to change their order.'}</Text>
             {defer&&<Text style={[s.text,{textAlign:'center'}]}>Add details after you finish scanning this batch.</Text>}
             {!defer&&draft && (
               <View pointerEvents={busy ? 'none' : 'auto'}>
@@ -1048,7 +1128,7 @@ export default function Scanner({
                 <Pressable accessibilityRole="button" accessibilityLabel={'Open ' + saved.title}
                   onPress={()=>route('viewer',saved)} style={{alignItems:'center'}}>
                   <CardPhoto photo={saved.images[0]} width={width*.79} height={height*.28}/>
-                  <Text numberOfLines={2} style={[s.brand,{textAlign:'center'}]}>{saved.sent?'To ':'From '}{person(saved)}</Text>
+                  {(art||!!cardByline(saved))&&<Text numberOfLines={2} style={[s.brand,{textAlign:'center'}]}>{art?byline(saved):cardByline(saved)}</Text>}
                   <Text style={s.sub}>{saved.title}</Text>
                 </Pressable>
                 <View style={s.line}>
@@ -1061,9 +1141,9 @@ export default function Scanner({
               </>}
               <Text style={s.small}>{book.cloud?'Saved scans appear in your collection automatically.':'This preview clears on reload.'}</Text>
             </View>
-            <Button text="Scan another" outline press={() => {
+            <Button text="Add another" outline press={() => {
               changeId(randomUUID());finished.current=[];snapshot.current=undefined;leaving.current=false;
-              setLater(false);setCount(0);reset('choose');
+              chooseType(true);setFormat('folded');setLater(false);setCount(0);reset('choose');
             }} />
             <Button text="Done" press={onClose} />
           </>
@@ -1088,7 +1168,7 @@ export default function Scanner({
               }
             }}
           />
-          <Button text={busy ? 'Saving…' : existing?'Save changes':defer?'Add to batch':'Save card'} press={save} />
+          <Button text={busy ? 'Saving…' : existing?'Save changes':defer?'Add to batch':art?'Save artwork':'Save card'} press={save} />
         </View>
       )}
     </KeyboardAvoidingView>
@@ -1097,7 +1177,7 @@ export default function Scanner({
       <ReviewPhoto title={faces[preview].label} turns={faces[preview].turns}
       photo={faces[preview].edit?.photo??faces[preview].original} close={()=>setPreview(null)}
       retake={()=>replacePhoto(false)} remove={()=>setDiscard('photo')}/>)}
-    {crop!==null&&<Crop original={faces[crop].original} label={faces[crop].label} turns={faces[crop].turns}
+    {crop!==null&&<Crop artwork={art} original={faces[crop].original} label={faces[crop].label} turns={faces[crop].turns}
       previous={faces[crop].edit} cancel={()=>setCrop(null)} apply={edit=>{patchFace(crop,{edit});setCrop(null);}}/>}
     </>
   );
@@ -1180,7 +1260,7 @@ const s = StyleSheet.create({
   },
   outline: { borderWidth: 1, backgroundColor: 'transparent' },
   buttonLabel: { fontFamily: fonts.sans, fontSize: 18, color: 'white' },
-  lens: { flex: 1, backgroundColor: '#39241d', paddingVertical: 8, gap: 8 },
+  lens: { flex: 1, backgroundColor: lensColor, paddingVertical: 8, gap: 8 },
   photo: { flex: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   light: { fontFamily: fonts.sans, fontSize: 15, textAlign: 'center', color: '#fff8f2' },
   tip:{fontFamily:fonts.sans,fontSize:13,textAlign:'center',color:'#F4D8C6',paddingHorizontal:13},
@@ -1189,7 +1269,7 @@ const s = StyleSheet.create({
   undo:{flexDirection:'row',alignItems:'center',gap:4,minHeight:44,paddingHorizontal:5},
   backPhoto:{borderRadius:28,borderWidth:1,borderColor:'#FFE9DE',minWidth:'40%',minHeight:48,alignItems:'center',justifyContent:'center'},
   rotateControl:{backgroundColor:colors.paper,borderRadius:24,minHeight:44,flexDirection:'row',alignSelf:'center',
-    paddingHorizontal:18,alignItems:'center',gap:6},
+    paddingHorizontal:10,alignItems:'center',gap:4},
   controls: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1208,6 +1288,13 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     gap: 4,
   },
+  faceActions:{flexDirection:'row',flexWrap:'wrap',justifyContent:'center',gap:4},
+  faceAction:{flexDirection:'row',alignItems:'center',justifyContent:'center',minWidth:48,minHeight:44,
+    borderRadius:22,paddingHorizontal:7,gap:3,backgroundColor:'#F7EAE1'},
+  faceLabel:{fontFamily:fonts.sans,fontSize:13,color:'#644c43'},
+  pageActions:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'center',gap:10},
+  addPage:{flexDirection:'row',alignItems:'center',justifyContent:'center',minHeight:44,gap:3,paddingHorizontal:12,
+    borderRadius:22,borderWidth:1,borderColor:'#D8C6BC'},
   review: { width: '48%', alignItems: 'center', gap: 6 },
   saveRow: {
     flexDirection: 'row',

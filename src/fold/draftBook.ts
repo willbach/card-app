@@ -15,7 +15,7 @@ export type ScanState={
   reviewBatch:boolean;reviewLater:boolean;
 };
 export const catalogId='foldkeep-albums-v1';
-export type Snapshot={schema:1;portraits?:[string,{uri:string}|null][];catalog?:[string,string][];thankYous?:[string,ThankRecord][];state?:ScanState;completed:Card[];albums:AlbumBackup};
+export type Snapshot={schema:1;people?:import('./people').PeopleSnapshot;birthdays?:[string,string][];childAlbums?:boolean;portraits?:[string,{uri:string}|null][];catalog?:[string,string][];thankYous?:[string,ThankRecord][];state?:ScanState;completed:Card[];albums:AlbumBackup};
 type Summary={kind:'single'|'batch'|'completed'|'catalog';title:string;subtitle:string;cards:number;finished?:number};
 type Listing={id:string;summary:Summary;version:number;updatedAt:number};
 type Manifest=Listing&{payload:{mutation:string;snapshot:unknown};imageIds:string[]};
@@ -38,7 +38,7 @@ function summarize({state:s,completed,catalog}:Snapshot):Summary{
     s.stage==='details'?'Card '+(s.position+1)+' of '+s.queue.length:
     s.stage==='review'?'Review scans':s.pending?'Check photo':s.faces.length?s.faces.length+(s.faces.length===1?' photo':' photos'):''].filter(Boolean).join(' · ');
   return {kind:s.batch?'batch':'single',title:s.batch?'Batch scan':s.draft?.title.trim()||
-    ({folded:'Folded card',top:'Top-fold card',invitation:'Invitation',postcard:'Postcard',photo:'Photo card'})[s.format],
+    ({artwork:'Artwork',folded:'Folded card',top:'Top-fold card',invitation:'Invitation',postcard:'Postcard',photo:'Photo card'})[s.format],
     subtitle,cards,finished:completed.length};
 }
 
@@ -61,11 +61,22 @@ export class DraftBook {
   subscribe=(cb:()=>void)=>{this.listeners.add(cb);return ()=>{this.listeners.delete(cb);};};
   read=()=>this.revision;
   private changed(){this.revision++;this.listeners.forEach(cb=>cb());}
+  // Retry a transient read once. Never replay a mutation or retry invalid data.
+  private async readCloud<T>(path:string):Promise<T>{
+    const request=this.request!;
+    try{return await request<T>(path);}
+    catch(error){
+      const status=statusOf(error);
+      if(status!==undefined&&status!==408&&status<500)throw error;
+      await new Promise(resolve=>setTimeout(resolve,750));
+      return request<T>(path);
+    }
+  }
   async list(){
     if(!this.request||this.listing)return;
     this.listing=true;this.listError=false;this.changed();
     try{
-      const data=await this.request<{drafts:Listing[]}>('');
+      const data=await this.readCloud<{drafts:Listing[]}>('');
       for(const row of data.drafts){
         if(!validListing(row))continue;
         const old=this.entries.get(row.id);
@@ -98,11 +109,11 @@ export class DraftBook {
     if(!this.request)return;
     e.status='loading';this.changed();
     try{
-      const row=await this.request<Manifest>('/'+id);
+      const row=await this.readCloud<Manifest>('/'+id);
       if(!validListing(row)||row.id!==id||row.imageIds.some(x=>!validId(x)))throw Error();
       const photos=new Map<string,string>();
       for(const imageId of row.imageIds){
-        const bytes=await this.request<ArrayBuffer>('/'+id+'/images/'+imageId);
+        const bytes=await this.readCloud<ArrayBuffer>('/'+id+'/images/'+imageId);
         photos.set(imageId,prefix+fromByteArray(new Uint8Array(bytes)));
       }
       const payload:Snapshot=JSON.parse(JSON.stringify(row.payload.snapshot),(_,value)=>{
@@ -134,14 +145,19 @@ export class DraftBook {
     finally{this.changed();}
   }
   updatePhotos(card:Card){
+    this.updateSaved(card,true);
+  }
+  updateSaved(card:Card,photosOnly=false,changes:AlbumBackup=[]){
     if(!this.cloud)return;
     for(const entry of this.entries.values()){
       const local=entry.local;
       if(!local?.completed.some(c=>c.id===card.id))continue;
       // Preserve unfinished batch state, other cards and independently edited metadata.
       const completed=local.completed.map(c=>c.id===card.id
-        ? {...c,images:card.images,faceLabels:card.faceLabels}:c);
-      this.put(entry.id,{...local,completed});
+        ? photosOnly?{...c,images:card.images,faceLabels:card.faceLabels}:{...card,images:c.images,faceLabels:c.faceLabels}:c);
+      const albums=new Map(local.albums.map(row=>[row[0],row]));
+      for(const row of changes)albums.set(row[0],row);
+      this.put(entry.id,{...local,completed,albums:[...albums.values()]});
       void this.flush(entry.id);
       return;
     }

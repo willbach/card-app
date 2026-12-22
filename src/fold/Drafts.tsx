@@ -1,4 +1,6 @@
-import {takeProfiles} from './tourMessage';
+import {takeDemoScan} from './demoScan';
+import {refreshArtists} from './artwork';
+import {takeAlbumChoice} from './tourMessage';
 import {usePortraitCatalog} from './PersonPhotos';
 import {statusFor,type ThankRecord} from './senders';
 import React,{createContext,useContext,useEffect,useState,useSyncExternalStore} from 'react';
@@ -8,7 +10,7 @@ import {DraftBook,catalogId,type Entry} from './draftBook';
 import {draftTransport} from './draftApi';
 import {accent,filled} from './preferences';
 import {colors,fonts,type Card} from './shared';
-import {useAlbums} from './Covers';
+import {starterDesign,useAlbums} from './Covers';
 
 const Context=createContext<DraftBook|null>(null);
 export const useBook=()=>useContext(Context)!;
@@ -57,7 +59,8 @@ export function SaveStrip({id,exit,busy}:{id:string;exit:()=>void;busy:boolean})
 export function CloudLibrary({session,setCards,thankEdits}:{session?:string;setCards:React.Dispatch<React.SetStateAction<Card[]>>;thankEdits:Map<string,ThankRecord>}){
   const book=useBook();
   const albums=useAlbums();
-  const {photos,update:restorePhotos}=usePortraitCatalog();
+  const {photos,update:restorePhotos,people,peopleRevision}=usePortraitCatalog();
+  const savedPeople=React.useRef(0);
   const previousPhotos=React.useRef(photos);
   const savedRevision=React.useRef(0);
   const lastThankEdits=React.useRef(thankEdits);
@@ -66,6 +69,14 @@ export function CloudLibrary({session,setCards,thankEdits}:{session?:string;setC
   React.useLayoutEffect(()=>{
     if(!book.cloud)return;
     const incoming=book.takeIncoming();
+    const scan=session&&takeDemoScan(session);
+    if(scan){
+      const id=randomUUID();
+      book.put(id,scan);
+      incoming.snapshots.push(scan);
+      incoming.cards.unshift(...scan.completed);
+      void book.flush(id);
+    }
     if(incoming.snapshots.length){
       const merged=new Map<string,(typeof incoming.snapshots)[number]['albums'][number]>();
       const sections=new Map<string,string>();
@@ -79,13 +90,16 @@ export function CloudLibrary({session,setCards,thankEdits}:{session?:string;setC
         for(const [id,name] of data.catalog??[])if(!sections.has(id))sections.set(id,name);
         for(const item of data.albums)if(!merged.has(item[0]))merged.set(item[0],item);
       }
-      albums.restore([...merged.values()],[...sections],incoming.snapshots.some(s=>!!s.catalog));
+      const catalog=incoming.snapshots.find(s=>s.catalog);
+      if(catalog?.people)people.restore(catalog.people);
+      albums.restore([...merged.values()],[...sections],!!catalog,catalog?.childAlbums,catalog?.birthdays);
       const notes=new Map([...loadedNotes.current,...thankEdits]);
       setCards(previous=>{
         const existing=new Set(previous.map(c=>c.id));
         return [...previous,...incoming.cards.filter(c=>!existing.has(c.id))].map(card=>{
           const record=notes.get(card.id);
           if(record)card=statusFor({...card,...record,id:card.id,images:card.images});
+          if(card.format==='artwork')return refreshArtists(card,id=>albums.childName(id)||sections.get(id));
           const id=card.recipientChildId;
           const name=id&&!card.sent&&(albums.childName(id)||sections.get(id));
           return name&&name!==card.recipient?{...card,recipient:name}:card;
@@ -95,22 +109,33 @@ export function CloudLibrary({session,setCards,thankEdits}:{session?:string;setC
     }
     if(book.listing||book.listError||!book.catalogReady)return;
     if(session){
-      const profiles=takeProfiles(session,albums.children.map(albums.childName));
-      if(profiles.length){
-        for(const name of profiles)albums.saveChild('',name);
-        return; // The next render includes all new profiles in the catalog.
+      let created=false;
+      const choice=takeAlbumChoice(session,names=>{
+        const existing=new Set([...albums.records.values()].map(album=>album.title.toLowerCase()));
+        for(const name of new Set(names)){
+          if(existing.has(name.toLowerCase()))continue;
+          albums.save(undefined,{title:name,children:[],design:starterDesign(name)});
+          created=true;
+        }
+      });
+      if(choice!==undefined&&choice!==albums.childAlbums){
+        albums.setChildAlbums(choice);
+        return;
       }
+      if(created)return;
     }
     const libraryChanged=savedRevision.current!==albums.revision;
-    if(!libraryChanged&&lastThankEdits.current===thankEdits&&previousPhotos.current===photos)return;
+    const peopleChanged=savedPeople.current!==peopleRevision;
+    if(!peopleChanged&&!libraryChanged&&lastThankEdits.current===thankEdits&&previousPhotos.current===photos)return;
+    savedPeople.current=peopleRevision;
     previousPhotos.current=photos;
     savedRevision.current=albums.revision;
     lastThankEdits.current=thankEdits;
     const notes=new Map([...loadedNotes.current,...thankEdits]);
-    book.put(catalogId,{schema:1,completed:[],portraits:[...photos].map(([key,uri])=>[key,uri?{uri}:null]),thankYous:[...notes],catalog:albums.children.map(id=>[id,albums.childName(id)]),
+    book.put(catalogId,{schema:1,people:people.snapshot(),birthdays:[...albums.birthdays],childAlbums:albums.childAlbums,completed:[],portraits:[...photos].map(([key,uri])=>[key,uri?{uri}:null]),thankYous:[...notes],catalog:albums.children.map(id=>[id,albums.childName(id)]),
       albums:albums.backup([...albums.records.keys()])});
-    if(libraryChanged)void book.flush(catalogId);
-  },[session,book,revision,albums,setCards,thankEdits,photos,restorePhotos]);
+    if(libraryChanged||peopleChanged)void book.flush(catalogId);
+  },[session,book,revision,albums,setCards,thankEdits,photos,restorePhotos,people,peopleRevision]);
   return null;
 }
 

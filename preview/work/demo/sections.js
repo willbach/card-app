@@ -260,12 +260,12 @@ window.chooseSectionState=demo=>{
  filter=3;query='';sent=false
 }
 const inspiration=[
- ['Birthdays','cake','rose'],['Christmas','tree','forest'],['Family','house','denim'],
- ['Weddings','rings','violet'],['Anniversaries','flutes','plum'],['Special moments','butterfly','teal']
+ ...window.CoverArt.starterAlbums.map(a=>[a.name,a.motif,a.color]),
+ ['Anniversaries','flutes','plum'],['Special moments','butterfly','teal']
 ].map(([name,motif,color])=>({name,look:{motif,color,original:false}}))
 const compareAlbumNames=new Intl.Collator(undefined,{sensitivity:"base",numeric:true}).compare
 const families=window.FamilyAlbums
-window.starterCovers=()=>inspiration.map(({name,look})=>({name,html:AlbumCovers.cover(name,look)}))
+window.starterCovers=()=>inspiration.slice(0,window.CoverArt.starterAlbums.length).map(({name,look})=>({name,html:AlbumCovers.cover(name,look)}))
 window.createStarterAlbum=(title,childNames=[])=>{
  if(window.isDemo)return null
  const kids=families.current().children
@@ -1532,7 +1532,7 @@ window.renderSection=(name,data)=>{
  }else if(name==='welcome'){
  main(bar('Welcome','settings')+'<div class="center"><h2>Fold <i style="color:var(--pink)">&amp;</i> Keep</h2><img class="account" src="'+window.demoIcon+'" alt=""><p>A lifetime of cards,<br>always with you.</p><small>Account preview · No sign-in required here.</small>'+primary('Continue with Apple','membership')+row('Continue with Google','membership')+row('Use email','membership')+'<button class="btnlink" data-r="home">Preview signed-in home</button></div>')
  }else if(name==='membership'){
- main(bar('Membership','welcome')+'<div class="center"><img class="account" src="'+window.demoIcon+'" alt=""><h2>Keep every card</h2></div><div class="group"><div class="row">Unlimited cards</div><div class="row">Cloud storage</div><div class="row">Full-resolution originals</div></div><div class="center box"><em>7 days free, then</em><h2>$29.99 a year</h2></div>'+primary('Preview free trial','home')+'<small class="center">Demo only · No purchase or trial will start.</small><div class="center"><button class="btnlink" data-r="settings">Back to settings</button></div>')
+ main(bar('Membership','welcome')+'<div class="center"><img class="account" src="'+window.demoIcon+'" alt=""><h2>Keep every card</h2></div><div class="group"><div class="row">Unlimited cards</div><div class="row">Cloud storage</div><div class="row">Full-resolution originals</div></div><div class="center box"><em>7 days free, then</em><h2>$19.99 a year</h2></div>'+primary('Preview free trial','home')+'<small class="center">Demo only · No purchase or trial will start.</small><div class="center"><button class="btnlink" data-r="settings">Back to settings</button></div>')
  }
 }
 })()

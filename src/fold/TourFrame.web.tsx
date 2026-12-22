@@ -7,7 +7,7 @@ export default function TourFrame(props:TourProps) {
   const ref=useRef<HTMLIFrameElement>(null);
   useEffect(()=>{
     function receive(event:MessageEvent){
-      if(event.source!==ref.current?.contentWindow)return;
+      if(props.hidden||event.source!==ref.current?.contentWindow)return;
       if(typeof event.data==='string' && event.data.startsWith('foldkeep:'))
         receiveTourMessage(event.data.slice('foldkeep:'.length),props);
     }

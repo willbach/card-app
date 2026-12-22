@@ -41,7 +41,7 @@ style.textContent=`
 .fk .albumIntro .albumHero{width:min(27%,104px)}
 .fk .albumIntro .editMeta{border-radius:24px;padding:0 15px;border:1px solid #ab726e82;margin-top:8px;font-size:.95em}
 .fk .coverChooser{margin-top:7px;container-type:inline-size;scroll-margin-top:6px}
-.fk .coverTabs{display:grid;grid-template-columns:1.15fr 1fr .95fr;padding:3px;gap:2px;background:#eee3db;border-radius:22px;margin-top:3px}
+.fk .coverTabs{display:grid;grid-template-columns:1.25fr 1fr .95fr .95fr;padding:3px;gap:2px;background:#eee3db;border-radius:22px;margin-top:3px}
 .fk .coverTabs button{font-size:.84em;border-radius:20px;letter-spacing:-.02em;min-height:42px}
 .fk .coverTabs [aria-pressed=true]{background:var(--accent-soft);box-shadow:0 1px 5px #34170526;color:var(--accent-deep);font-weight:650}
 .fk .coverChooser .motifName{display:block;color:#70574a;font-size:.81em;text-align:center;margin:8px 0 0}
@@ -103,10 +103,10 @@ function mount(root,getTitle,existing,initial){
  root.innerHTML='<div class="coverSwatches"><div class="liveBook"></div><div><h3>Colour <small class="colorName"></small></h3>'+
   group('swatchGrid','Cover colour',art.colors.map(c=>'<button type="button" aria-label="'+esc(c.name)+'" title="'+esc(c.name)+'" data-tone="'+c.id+'"><i style="--tone:'+c.hex+'"></i></button>').join(''))+
   (canRestore?'<button class="restoreCover" type="button" data-original>Restore original</button>':'')+'</div></div>'+
-  group('coverTabs','Cover options',['Illustrations','Life events','Holidays'].map((t,i)=>'<button type="button" data-section="'+i+'" aria-pressed="'+(i===0)+'">'+t+'</button>').join(''))+
+  group('coverTabs','Cover options',['Illustrations','Life events','Holidays','Artwork'].map((t,i)=>'<button type="button" data-section="'+i+'" aria-pressed="'+(i===0)+'">'+t+'</button>').join(''))+
   '<span class="motifName" aria-live="polite"></span>'+
   group('motifGrid','Gold illustration',art.motifs.map(m=>'<button type="button" class="motifChoice" data-motif="'+m.id+'">'+icon(m.id)+'<span>'+esc(m.name)+'</span></button>').join(''))+
-  ['Life events','Holidays'].map(category=>group('motifGrid presetGrid',category,art.themes.map((t,i)=>category===t.category?'<button type="button" class="motifChoice" data-preset="'+i+'" style="--cover:'+color(t.color).hex+'">'+icon(t.motif)+'<span>'+esc(t.name)+'</span></button>':'').join(''))).join('')
+  ['Life events','Holidays','Artwork'].map(category=>group('motifGrid presetGrid',category,art.themes.map((t,i)=>category===t.category?'<button type="button" class="motifChoice" data-preset="'+i+'" style="--cover:'+color(t.color).hex+'">'+icon(t.motif)+'<span>'+esc(t.name)+'</span></button>':'').join(''))).join('')
  let section=0
  const grids=[...root.querySelectorAll('.motifGrid')]
  const q=s=>root.querySelector(s)

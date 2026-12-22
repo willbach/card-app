@@ -1,5 +1,5 @@
 import {useAuth} from '@clerk/clerk-expo';
-import {resumeProfiles} from '../src/fold/tourMessage';
+import {resumeAlbumChoice} from '../src/fold/tourMessage';
 import { useEffect, useRef, useState } from 'react';
 import { Redirect } from 'expo-router';
 import { View, ActivityIndicator, Platform, Text } from 'react-native';
@@ -17,13 +17,13 @@ export default function Index() {
 function AuthenticatedIndex() {
   const { isLoaded, isSignedIn } = useAuthContext();
   const {sessionId}=useAuth();
-  const [profileRef]=useState(()=>Platform.OS==='web'&&typeof window!=='undefined'
-    ? new URLSearchParams(window.location.search).get('profileSetup'):null);
+  const [albumRef]=useState(()=>Platform.OS==='web'&&typeof window!=='undefined'
+    ? new URLSearchParams(window.location.search).get('albumSetup'):null);
   useEffect(()=>{
-    if(!profileRef||!isLoaded||!isSignedIn||!sessionId)return;
-    try{resumeProfiles(sessionId,profileRef,window.sessionStorage);}
+    if(!albumRef||!isLoaded||!isSignedIn||!sessionId)return;
+    try{resumeAlbumChoice(sessionId,albumRef,window.sessionStorage);}
     catch{ /* Storage can be disabled during a browser redirect. */ }
-  },[profileRef,isLoaded,isSignedIn,sessionId]);
+  },[albumRef,isLoaded,isSignedIn,sessionId]);
 
   // On native, give Clerk extra time to restore session from SecureStore
   const [nativeGracePeriodDone, setNativeGracePeriodDone] = useState(

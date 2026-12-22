@@ -1,9 +1,11 @@
+import {activateWithDemoScan,holdDemoScan,readDemoScan,subscribeDemoScan} from '../../src/fold/demoScan';
+import {withPromotion} from '../../src/fold/promotions';
 import {signInMessage} from '../../src/lib/userErrors';
 import {useAndroidBack} from '../../src/fold/useAndroidBack';
-import {activateWithProfiles,profileReturnUrl,type FinalStep} from '../../src/fold/tourMessage';
+import {activateWithAlbumChoice,albumReturnUrl,type FinalStep} from '../../src/fold/tourMessage';
 import Onboarding from '../../src/fold/Onboarding';
 import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, ActivityIndicator, Platform, Image } from 'react-native';
+import { Alert, View, Text, StyleSheet, TextInput, Pressable, ScrollView, ActivityIndicator, Platform, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useSignInWithApple, useClerk, useSSO, useSignIn, useSignUp } from '@clerk/clerk-expo';
@@ -77,11 +79,13 @@ function AuthButton({ title, onPress, icon, disabled, variant = 'secondary' }: A
 }
 
 export default function SignInScreen() {
-  return <Onboarding account={(final,replay,previous)=><AccountScreen final={final} replay={replay} previous={previous}/>}/>;
+  return <Onboarding account={(final,previous)=><AccountScreen final={final} previous={previous}/>}/>;
 }
 
-function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>void;previous?:()=>void}) {
-  const create=!!final;
+function AccountScreen({final,previous}:{final?:FinalStep;previous?:()=>void}) {
+  const scan=React.useSyncExternalStore(subscribeDemoScan,readDemoScan,()=>undefined);
+  React.useEffect(()=>()=>holdDemoScan(),[]);
+  const create=!!final||!!scan;
   const router = useRouter();
   const clerk = useClerk();
   const {startAppleAuthenticationFlow}=useSignInWithApple();
@@ -99,6 +103,22 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  React.useEffect(()=>{
+    if(!scan)return;
+    setMode('register');
+    setShowEmailInput(false);
+    setPassword('');setCode('');setVerifying(false);setError(null);
+  },[scan]);
+  const discardScan=()=>{
+    if(Platform.OS==='web'){
+      if(window.confirm('Discard this unsaved scan?'))holdDemoScan();
+      return;
+    }
+    Alert.alert('Discard this unsaved scan?', 'You’ll lose the photos and details.',[
+      {text:'Keep scan',style:'cancel'},
+      {text:'Discard',style:'destructive',onPress:()=>holdDemoScan()},
+    ]);
+  };
   useAndroidBack(()=>{
     if(isLoading)return true;
     if(showEmailInput){
@@ -113,10 +133,15 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
       }
       return true;
     }
+    if(scan){discardScan();return true;}
     if(!previous)return false;
     previous();
     return true;
   });
+
+  const activate=useCallback((session:string,start:()=>Promise<unknown>)=>
+    activateWithAlbumChoice(session,final?.childAlbums,
+      ()=>withPromotion(session,final?.promo,()=>activateWithDemoScan(session,start)),final?.albums),[final]);
 
   const handleAppleSignIn = useCallback(async () => {
     setIsLoading(true);
@@ -124,7 +149,7 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
     try {
       const { createdSessionId, setActive } = await startAppleAuthenticationFlow();
       if (createdSessionId && setActive) {
-        await activateWithProfiles(createdSessionId,final?.profiles,()=>setActive({session:createdSessionId}));
+        await activate(createdSessionId,()=>setActive({session:createdSessionId}));
       }
     } catch (err: any) {
       if (err?.code==='ERR_REQUEST_CANCELED')return;
@@ -132,17 +157,18 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
     } finally {
       setIsLoading(false);
     }
-  }, [startAppleAuthenticationFlow,final]);
+  }, [startAppleAuthenticationFlow,activate]);
 
   const handleGoogleSignIn = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
       if (Platform.OS === 'web') {
+        if(scan)return setError('Use email to save your scan. A Google redirect would clear the photos in this browser.');
         let redirectUrlComplete=window.location.origin;
-        if(final?.profiles?.length){
-          try{redirectUrlComplete=profileReturnUrl(window.location.origin,window.sessionStorage,final.profiles);}
-          catch{return setError('To keep the child profiles you added, please sign in with email.');}
+        if(final?.childAlbums!==undefined){
+          try{redirectUrlComplete=albumReturnUrl(window.location.origin,window.sessionStorage,final.childAlbums,final.albums);}
+          catch{return setError('To keep your album preference, please sign in with email.');}
         }
         await signIn?.authenticateWithRedirect({strategy:'oauth_google',redirectUrl:getRedirectUrl(),redirectUrlComplete});
         return;
@@ -152,7 +178,7 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
         redirectUrl: getRedirectUrl(),
       });
       if (createdSessionId && setActive) {
-        await activateWithProfiles(createdSessionId,final?.profiles,()=>setActive({session:createdSessionId}));
+        await activate(createdSessionId,()=>setActive({session:createdSessionId}));
       }
     } catch (err: any) {
       if (err?.code==='ERR_REQUEST_CANCELED')return;
@@ -160,7 +186,7 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
     } finally {
       setIsLoading(false);
     }
-  }, [startSSOFlow, signIn,final]);
+  }, [startSSOFlow, signIn,final,activate,scan]);
 
   async function handleEmailSignIn() {
     if (!showEmailInput) { setShowEmailInput(true); return; }
@@ -175,7 +201,7 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
         if (result.status !== 'complete' || !result.createdSessionId)
           return setError('More verification is required. Try signing in again.');
         const session=result.createdSessionId;
-        await activateWithProfiles(session,final?.profiles,()=>clerk.setActive({session}));
+        await activate(session,()=>clerk.setActive({session}));
         return;
       }
       if (mode === 'register') {
@@ -188,7 +214,7 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
         if (result.status !== 'complete' || !result.createdSessionId)
           return setError('More verification is required. Choose email code to sign in.');
         const session=result.createdSessionId;
-        await activateWithProfiles(session,final?.profiles,()=>clerk.setActive({session}));
+        await activate(session,()=>clerk.setActive({session}));
         return;
       } else {
         const attempt = await signIn.create({identifier:email.trim()});
@@ -222,7 +248,7 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
                 style={styles.logoImage}
               />
               <Text style={styles.appName}>Fold &amp; Keep</Text>
-              <Text style={styles.tagline}>{create?'Create your account or sign in':'Save your greeting & holiday cards'}</Text>
+              <Text style={styles.tagline}>{scan?'Create an account or sign in to save your scan':create?'Create your account or sign in':'Save cards and children’s artwork'}</Text>
             </View>
 
             {/* Error Message */}
@@ -294,13 +320,12 @@ function AccountScreen({final,replay,previous}:{final?:FinalStep;replay?:()=>voi
               {Platform.OS==='web' && <View nativeID="clerk-captcha"/>}
             </View>
 
-            <Pressable accessibilityRole="button" disabled={isLoading} onPress={()=>router.push('/demo')}>
+            {scan?<Pressable accessibilityRole="button" disabled={isLoading} onPress={discardScan}>
+              <Text style={[styles.footerLink,{textAlign:'center',padding:12}]}>Discard unsaved scan</Text>
+            </Pressable>:<Pressable accessibilityRole="button" disabled={isLoading} onPress={()=>router.push('/demo')}>
               <Text style={[styles.footerLink,{textAlign:'center',padding:12}]}>Explore the sample collection</Text>
-            </Pressable>
+            </Pressable>}
             <View style={styles.termsSection}>
-              {replay&&<Pressable accessibilityRole="button" disabled={isLoading} onPress={replay}>
-                <Text style={[styles.footerLink,{padding:12}]}>Test another onboarding</Text>
-              </Pressable>}
               <Text style={styles.termsText}>
                 <Text style={styles.footerLink} onPress={()=>Linking.openURL('https://card-keeper.justinetien.com/privacy')}>Privacy Policy</Text>
                 {'   ·   '}

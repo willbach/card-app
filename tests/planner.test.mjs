@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { birthdays, blank, calendarEvent, christmas, localDay, members, sharedAddressChange } from '../src/fold/planner.ts';
+import {peopleNames,cardByline,normalizeSenders} from '../src/fold/senders.ts';
+import directory from '../src/fold/people.js';
+import { recipientChoices, birthdays, blank, calendarEvent, christmas, localDay, members, sharedAddressChange } from '../src/fold/planner.ts';
 
 test('one recipient has independent dates and sent status on each list', () => {
   const xmas = christmas(2027);
@@ -57,4 +59,69 @@ test('address confirmation includes a prospective list and excludes unchanged or
   });
   entry.person.address='';
   assert.equal(sharedAddressChange(entry,birthdays,'New'),undefined);
+});
+
+test('sending choices include all People, skip duplicates and separate other lists',()=>{
+  const cards=[{sender:'Robin',additionalSenders:['Pat','RobIN']},{sent:true,recipient:'Kim'},
+    {format:'artwork',artist:'Artist'},{sender:''},{sender:'Sam'}];
+  const names=peopleNames(cards);
+  const entry=(name,list)=>({person:blank(name),memberships:[{list}]});
+  const entries=[entry('  robin ',birthdays),entry('pat','Party'),entry('Chris','Party')];
+  directory.filter='Family';
+  directory.get('Sam').pinned=true;
+  try{
+    const options=recipientChoices(directory.list(names,''),entries,birthdays);
+    assert.deepEqual(options,{people:['Sam','Kim','Pat'],others:['Chris']});
+    assert.equal(directory.filter,'Family');
+    assert.deepEqual(recipientChoices([],[],birthdays),{people:[],others:[]});
+  }finally{directory.filter='';directory.get('Sam').pinned=false;}
+});
+
+test('missing recipients and senders do not create an Unknown contact',()=>{
+  assert.deepEqual(peopleNames([{sent:true},{sent:true,recipient:'   '},{sender:''},{sender:'Unknown'},
+    {sender:'Anna',additionalSenders:['Unknown','Mum']}]),['Anna','Mum']);
+});
+
+test('People edits survive a catalog reload without changing the card identity',()=>{
+  const people=directory.create(false);
+  people.createGroup('School');
+  people.addGroup('Anna Smith',' Book   club ');
+  people.addGroup('Anna Smith','book CLUB');
+  Object.assign(people.get('Anna Smith'),{first:'Zoe',last:'Adams'});
+  const saved=JSON.parse(JSON.stringify(people.snapshot()));
+  const restored=directory.create(false);
+  restored.restore(saved);
+  assert.equal(restored.display('Anna Smith'),'Zoe Smith');
+  assert.deepEqual(restored.groups,['Family','Friends','School','Book club']);
+  const names=['Anna Smith','Jane Jones','Unknown'];
+  assert.deepEqual(restored.list(names),['Jane Jones','Anna Smith']);
+  restored.sort=1;
+  assert.deepEqual(restored.list(names),['Anna Smith','Jane Jones']);
+  assert.deepEqual(restored.list(names,'Book club'),['Anna Smith']);
+  assert.equal(directory.create(false).display('Anna Smith'),'Anna Smith');
+});
+
+test('sent cards in any album can show the family without a recipient',()=>{
+  const card={format:'folded',album:'Family',sent:true,sender:'Me',additionalSenders:['Mia','Leo','Mia']};
+  assert.deepEqual(normalizeSenders(card),{sender:'Me',additionalSenders:['Mia','Leo']});
+  for(const recipient of ['',undefined,'  ','Unknown']){
+    const sent={...card,recipient};
+    assert.equal(cardByline(sent),'From Me, Mia & Leo');
+    assert.deepEqual(peopleNames([sent]),[]);
+  }
+  assert.equal(cardByline({...card,recipient:'Gran'}),'To Gran');
+  assert.equal(cardByline({sent:true,sender:'Me'}),'From Me');
+  assert.equal(cardByline({sender:'Gran',sent:false}),'From Gran');
+});
+
+test('blank and legacy placeholder senders leave no byline or contact',()=>{
+  for(const sender of ['', '   ', 'Unknown', ' unknown ']){
+    const card={format:'folded',sent:false,sender};
+    assert.equal(cardByline(card),'');
+    assert.equal(cardByline({...card,sent:true}),'');
+    assert.equal(cardByline({...card,sent:true,recipient:'Gran'}),'To Gran');
+    assert.deepEqual(normalizeSenders(card),{sender:'',additionalSenders:[]});
+    assert.deepEqual(peopleNames([card]),[]);
+    assert.equal(cardByline({...card,additionalSenders:['Mia','Leo']}),'From Mia & Leo');
+  }
 });

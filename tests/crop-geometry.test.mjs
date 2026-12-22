@@ -1,7 +1,8 @@
+import engine from '../src/fold/cropEngine.js';
 // Run with Node 22.18+ using node --test tests/crop-geometry.test.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {orient, resize, translate} from '../src/fold/cropGeometry.ts';
+import {orient, resize, translate, nearestEdge, rotateOutline, validOutline} from '../src/fold/cropGeometry.ts';
 
 const original=[{x:.15,y:.09},{x:.85,y:.16},{x:.76,y:.87},{x:.09,y:.75}];
 const width=420,height=300;
@@ -52,4 +53,76 @@ test('pairing requires two complementary inside pages',()=>{
   assert.equal(sharedFold(a,rect(.29,.05,.68,.9),false),undefined);
   assert.equal(sharedFold(a,rect(.49,.05,.09,.9),false),undefined);
   assert.equal(sharedFold(a,rect(.64,.05,.33,.9),false),undefined);
+});
+
+test('a tilted sheet of artwork is detected and straightened with its edges intact',()=>{
+  const width=360,height=300;
+  const data=new Uint8ClampedArray(width*height*4);
+  const corners=[[41,25],[326,49],[303,257],[64,276]];
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+   const paper=corners.every(([a,b],i)=>{
+     const [c,d]=corners[(i+1)%4];
+     return (x-a)*(d-b)<=(y-b)*(c-a);
+   });
+   const mark=Math.hypot(x-178,y-150)<45;
+   data.set(paper?mark?[215,65,41,255]:[251,246,233,255]:[32,45,56,255],4*(y*width+x));
+  }
+  const edges=engine.detect(data,width,height);
+  assert.ok(edges);
+  edges.forEach(({x,y},i)=>{
+    assert.ok(Math.abs(x*(width-1)-corners[i][0])<2);
+    assert.ok(Math.abs(y*(height-1)-corners[i][1])<2);
+  });
+  const result=engine.rectify(data,width,height,edges);
+  const pixel=(x,y)=>result.data.slice((y*result.width+x)*4,(y*result.width+x)*4+3);
+  for(const x of [3,result.width-4])for(const y of [3,result.height-4]){
+    assert.deepEqual([...pixel(x,y)],[251,246,233]);
+  }
+  assert.deepEqual([...pixel(result.width>>1,result.height>>1)],[215,65,41]);
+  assert.equal(engine.detect(new Uint8ClampedArray(data.length),width,height),null);
+});
+
+const frame=[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}];
+const notched=[frame[0],{x:.25,y:0},{x:.25,y:.6},{x:.75,y:.6},{x:.75,y:0},...frame.slice(1)];
+test('outline handles more than four corners, including the closing edge and inward cuts',()=>{
+  assert.equal(nearestEdge(frame,{x:.03,y:.45}),3);
+  assert.equal(nearestEdge(frame,{x:.7,y:.03}),0);
+  assert(validOutline(notched));
+  assert(validOutline([frame[0],{x:.3,y:0},...frame.slice(1)]));
+  assert(!validOutline([frame[0],frame[2],frame[1],frame[3]]));
+  assert(!validOutline([frame[0],frame[0],...frame.slice(1)]));
+  assert(!validOutline([frame[0],frame[1],{x:.2,y:0},frame[2],frame[3]]));
+  assert(!validOutline([...notched,{x:-.5,y:.6}]));
+  for(let n=0;n<4;n++){
+    const turned=rotateOutline(notched,n);
+    assert(validOutline(turned));
+    const restored=rotateOutline(turned,4-n);
+    restored.forEach((v,i)=>{close(v.x,notched[i].x);close(v.y,notched[i].y)});
+  }
+});
+
+test('outlined photo keeps both sides of a concave shape and fills only the cutout white',()=>{
+  const data=new Uint8ClampedArray(101*101*4).fill(40);
+  const out=engine.rectify(data,101,101,frame,2200,notched);
+  const pixel=(x,y)=>out.data[4*(y*out.width+x)];
+  assert.equal(pixel(10,20),40);
+  assert.equal(pixel(90,20),40);
+  assert.equal(pixel(50,20),255);
+  assert.equal(pixel(50,80),40);
+  assert.equal(pixel(100,100),40);
+  assert.equal(data[4*(20*101+50)],40);
+});
+
+test('perspective correction uses the original anchors and includes points beyond the detected sheet',()=>{
+  const data=Uint8ClampedArray.from({length:300*250*4},(_,i)=>i%199);
+  const plain=engine.rectify(data,300,250,original);
+  const midpoint={x:(original[0].x+original[1].x)/2,y:(original[0].y+original[1].y)/2};
+  const outline=[original[0],midpoint,...original.slice(1)];
+  assert.deepEqual(engine.rectify(data,300,250,original,2200,outline),plain);
+  const expanded=engine.rectify(data,300,250,original,2200,[...original,{x:0,y:.4}]);
+  assert(expanded.width>plain.width);
+  const inset=frame.map(p=>({x:.25+.5*p.x,y:.25+.5*p.y}));
+  const cropped=engine.rectify(data,300,250,frame,2200,inset);
+  assert.equal(cropped.width,151);
+  assert.equal(cropped.height,126);
 });

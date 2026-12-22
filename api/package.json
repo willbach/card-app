@@ -11,7 +11,7 @@
     "db:migrate": "wrangler d1 migrations apply card-db --local",
     "db:migrate:prod": "wrangler d1 migrations apply card-db --remote",
     "db:studio": "drizzle-kit studio",
-    "test": "node tests/library.mjs && node tests/reminders.mjs && node tests/drafts.mjs && node tests/pixel.mjs && node tests/admin.mjs"
+    "test": "node tests/library.mjs && node tests/reminders.mjs && node tests/drafts.mjs && node tests/pixel.mjs && node tests/admin.mjs && node tests/paywall.mjs"
   },
   "dependencies": {
     "@clerk/backend": "^1.2.0",

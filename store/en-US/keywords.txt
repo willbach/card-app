@@ -1,1 +1,1 @@
-keepsake,postcard,scrapbook,organizer,birthday,holiday,invitation,memories,thank you,album,reminder
+greeting,keepsake,drawings,school,scrapbook,organizer,birthday,postcard,memories,album,thank you

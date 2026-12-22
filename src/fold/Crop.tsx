@@ -5,19 +5,21 @@ import {Image,type ImageSource} from 'expo-image';
 import Svg,{Line,Path,Polygon} from 'react-native-svg';
 import {Ionicons} from '@expo/vector-icons';
 import {detect,rectify,valid,type DetectionInfo,type FoldHint} from './cropEngine';
-import {contains,insideHint,orient,resize,translate,sharedFold} from './cropGeometry';
+import {contains,insideHint,orient,resize,translate,sharedFold,nearestEdge,rotateOutline,validOutline} from './cropGeometry';
 import {fromPages,splitCorners,type Guide} from './Crease';
 import {pixels,encode} from './cropPixels';
 import {colors,fonts} from './shared';
 
 type Point={x:number;y:number};
 export type CapturedPhoto={uri:string;width:number;height:number};
-export type CropEdit={points:Point[];photo:CapturedPhoto};
+export type CropEdit={points:Point[];outline?:Point[];photo:CapturedPhoto};
 type Props={
+  artwork?:boolean;
   original:ImageSourcePropType;
   label:string;
   turns:number;
   previous?:CropEdit;
+  review?:{rotate:()=>void;undoDelete?:()=>void};
   cancel:()=>void;
   apply:(edit?:CropEdit)=>void;
 };
@@ -44,11 +46,12 @@ async function findEdges(original:ImageSourcePropType,turns:number,hint?:FoldHin
   return {ratio:view.width/view.height,edges:edges&&valid(edges)?edges:null,crease:!!info.crease};
 }
 
-async function cropPhoto(original:ImageSourcePropType,turns:number,points:Point[]):Promise<CropEdit> {
+async function cropPhoto(original:ImageSourcePropType,turns:number,points:Point[],outline?:Point[]):Promise<CropEdit> {
   const source=await pixels(original,2600);
   const raw=turn(points,4-turns);
-  const photo=await encode(rectify(source.data,source.width,source.height,raw,2200));
-  return {points:raw,photo};
+  const shape=outline&&rotateOutline(outline,4-turns);
+  const photo=await encode(rectify(source.data,source.width,source.height,raw,2200,shape));
+  return {points:raw,photo,...(shape?{outline:shape}:{})};
 }
 
 // Only a confident crease can select a page without manual review. A detected
@@ -85,43 +88,66 @@ export async function cropPair(original:CapturedPhoto,turns:number,top:boolean,g
   return [await make(pair[0]),await make(pair[1])];
 }
 
-function Grip({index,point,move,begin}:{index:number;point:Point;move:(x:number,y:number)=>void;begin:()=>void}) {
+function Grip({index,point,move,begin,selected,insert}:{insert?:()=>void;selected?:boolean;index:number;point:Point;move:(x:number,y:number)=>void;begin:()=>void}) {
   const start=useRef(point);
   const position=useRef(point);
   position.current=point;
   const [active,drag]=useState(false);
   const latest=useRef(move);
   latest.current=move;
+  const startDrag=useRef(begin);
+  startDrag.current=begin;
   const responder=useMemo(()=>PanResponder.create({
     onStartShouldSetPanResponder:()=>true,
     onMoveShouldSetPanResponder:()=>true,
-    onPanResponderGrant:()=>{begin();start.current=position.current;drag(true);},
+    onPanResponderGrant:()=>{startDrag.current();start.current=position.current;drag(true);},
     onPanResponderMove:(_,g)=>latest.current(start.current.x+g.dx,start.current.y+g.dy),
     onPanResponderRelease:()=>drag(false),
     onPanResponderTerminationRequest:()=>false,
     onPanResponderTerminate:()=>drag(false),
   }),[]);
   return <View {...responder.panHandlers}
-    accessible accessibilityLabel={corners[index]+' corner'} accessibilityRole="adjustable"
-    accessibilityActions={['left','right','up','down'].map(name=>({name,label:'Move '+name}))}
+    accessible accessibilityLabel={selected===undefined?corners[index]+' corner':'Outline point '+(index+1)} accessibilityState={{selected}} accessibilityRole="adjustable"
+    accessibilityActions={[
+      ...['left','right','up','down'].map(name=>({name,label:'Move '+name})),
+      ...(insert?[{name:'insert',label:'Add point after this one'}]:[]),
+    ]}
     onAccessibilityAction={e=>{
-      begin();
       const dir=e.nativeEvent.actionName;
+      if(dir==='insert'){insert?.();return;}
+      begin();
       move(point.x+(dir==='left'?-2:dir==='right'?2:0),point.y+(dir==='up'?-2:dir==='down'?2:0));
     }}
     style={[s.hit,{top:point.y-24,left:point.x-24}]}>
-    <View style={[s.grip,active&&{transform:[{scale:1.3}]}]}><View style={s.dot}/></View>
+    <View style={[s.grip,selected&&{backgroundColor:'#346659',borderColor:'#fff1ba'},active&&{transform:[{scale:1.3}]}]}><View style={s.dot}/></View>
   </View>;
 }
 
-export default function Crop({original,label,turns,previous,cancel,apply}:Props) {
+export default function Crop({original,label,turns,previous,cancel,apply,review,artwork=false}:Props) {
   const viewport=useWindowDimensions();
   const compact=viewport.height<500;
   const inline=compact&&viewport.width>=520;
   const [space,measure]=useState({width:0,height:0});
   const [ratio,setRatio]=useState(0);
   const [points,set]=useState(turn(previous?.points??full,turns));
+  const [tracing,setTracing]=useState(artwork&&!!previous?.outline);
+  const [outline,setOutline]=useState(()=>rotateOutline(previous?.outline??[],turns));
+  const [selected,select]=useState<number|null>(null);
+  const [history,remember]=useState<Point[][]>([]);
+  const selection=tracing?outline:points;
   const hint=insideHint(label);
+  // Detect once. A quarter turn should rotate the user's adjusted selection too.
+  const initialTurns=useRef(turns).current;
+  const reviewing=!!review;
+  function rotate(){
+    if(!review||loading||locked.current||!ratio)return;
+    set(points=>turn(points,1));
+    setOutline(p=>rotateOutline(p,1));
+    remember(stack=>stack.map(p=>rotateOutline(p,1)));
+    suggest(edges=>edges&&turn(edges,1));
+    setRatio(value=>1/value);
+    review.rotate();
+  }
   const [crease,setCrease]=useState(false);
   const [fixed,setFixed]=useState(false);
   const [auto,suggest]=useState<Point[]|null>(null);
@@ -135,7 +161,7 @@ export default function Crop({original,label,turns,previous,cancel,apply}:Props)
     let active=true;
     const run=async()=>{
       try {
-        const {ratio,edges,crease}=await findEdges(original,turns,hint);
+        const {ratio,edges,crease}=await findEdges(original,initialTurns,hint);
         if(!active)return;
         setRatio(ratio);
         if(edges) {
@@ -144,34 +170,74 @@ export default function Crop({original,label,turns,previous,cancel,apply}:Props)
           if(!previous)set(edges);
         }
       } catch {
-        if(active)warn('Could not read this photo. Try a different one.');
+        if(!active)return;
+        if(reviewing&&typeof original==='object'&&!Array.isArray(original)&&original.width&&original.height){
+          setRatio(initialTurns%2?original.height/original.width:original.width/original.height);
+          warn('Could not find the edges. Adjust the corners or use the full photo.');
+        }else warn('Could not read this photo. Try a different one.');
       } finally {
         if(active)load(false);
       }
     };
     const timer=setTimeout(run,40);
     return ()=>{clearTimeout(timer);active=false;alive.current=false;};
-  },[original,turns,previous,hint]);
+  },[original,initialTurns,previous,hint,reviewing]);
 
   const width=Math.max(0,Math.min(space.width-52,(space.height-52)*ratio));
   const height=ratio?width/ratio:0;
-  const overlay=points.map(({x,y})=>({x:x*width,y:y*height}));
+  const overlay=selection.map(({x,y})=>({x:x*width,y:y*height}));
   const coords=overlay.map(({x,y})=>x+','+y).join(' ');
-  const dragStart=useRef(points);
-  const current=useRef(points);
-  current.current=points;
+  const dragStart=useRef(selection);
+  const current=useRef(selection);
+  current.current=selection;
   const begin=()=>{dragStart.current=current.current;};
+  function changeOutline(next:Point[],index:number|null,before=outline) {
+    if(locked.current)return;
+    if(!validOutline(next)){warn('Keep the outline from crossing itself.');return;}
+    warn('');
+    remember(stack=>stack.at(-1)===before?stack:[...stack.slice(-29),before]);
+    setOutline(next);
+    select(index);
+  }
+  function addPoint(x:number,y:number) {
+    if(!width||!height||locked.current)return;
+    const edge=nearestEdge(overlay,{x,y});
+    const next=outline.slice();
+    next.splice(edge+1,0,{x:x/width,y:y/height});
+    changeOutline(next,edge+1);
+  }
+  function undo(){
+    if(!history.length)return;
+    setOutline(history[history.length-1]);
+    remember(history.slice(0,-1));
+    select(null);
+    warn('');
+  }
+  function chooseMode(mode:number){
+    if(mode===2&&!outline.length)setOutline(points);
+    setTracing(mode===2);
+    setFixed(mode===1);
+    select(null);
+    warn('');
+  }
+  function changeFrame(next:Point[]){
+    set(next);
+    setOutline([]);
+    remember([]);
+    warn('');
+  }
   function move(i:number,x:number,y:number) {
     if(locked.current)return;
     const next=resize(dragStart.current,i,x,y,width,height,fixed);
-    if(valid(next))set(next);
+    if(tracing)changeOutline(next,i,dragStart.current);
+    else if(valid(next))changeFrame(next);
   }
   const pan=useMemo(()=>PanResponder.create({
     onStartShouldSetPanResponder:e=>!locked.current&&contains(current.current,
       e.nativeEvent.locationX/width,e.nativeEvent.locationY/height),
     onPanResponderGrant:begin,
     onPanResponderMove:(_,g)=>{
-      if(!locked.current)set(translate(dragStart.current,g.dx/width,g.dy/height));
+      if(!locked.current)changeFrame(translate(dragStart.current,g.dx/width,g.dy/height));
     },
   }).panHandlers,[width,height]);
   const matching=auto&&points.every((p,i)=>Math.hypot((p.x-auto[i].x)*width,(p.y-auto[i].y)*height)<2);
@@ -179,14 +245,15 @@ export default function Crop({original,label,turns,previous,cancel,apply}:Props)
   const seam=hint==='left'?1:hint==='top'?2:hint==='right'?3:0;
   async function commit() {
     if(locked.current||!ratio||loading)return;
-    if(points.every((p,i)=>p.x===full[i].x&&p.y===full[i].y)){apply();return;}
+    if(tracing&&!validOutline(outline)){warn('Adjust the outline before saving.');return;}
+    if(!tracing&&points.every((p,i)=>p.x===full[i].x&&p.y===full[i].y)){apply();return;}
     locked.current=true;
     save(true);
     warn('');
     try {
       await new Promise(resolve=>setTimeout(resolve,60));
       if(!alive.current)return;
-      const edit=await cropPhoto(original,turns,points);
+      const edit=await cropPhoto(original,turns,points,tracing?outline:undefined);
       if(alive.current)apply(edit);
     } catch {
       if(alive.current)warn('Could not straighten this photo. Adjust the corners and try again.');
@@ -196,26 +263,31 @@ export default function Crop({original,label,turns,previous,cancel,apply}:Props)
     }
   }
 
+  const mode=tracing?2:fixed?1:0;
+  const modes=artwork?['Free corners','Locked ratio','Outline']:['Free corners','Locked ratio'];
   const selector=(
     <View style={[s.switcher,compact&&{marginBottom:2},inline&&{flex:1,marginHorizontal:0}]}>
-      {['Free corners','Locked ratio'].map((name,i)=><Pressable key={name}
-        accessibilityRole="radio" accessibilityLabel={name} accessibilityState={{checked:fixed===!!i}}
-        onPress={()=>setFixed(!!i)} style={[s.option,fixed===!!i&&filled()]}>
-        <Ionicons name={i?'lock-closed-outline':'move-outline'} size={16} color={fixed===!!i?'white':colors.ink}/>
-        <Text style={[s.mode,fixed===!!i&&{color:'white'}]}>{name}</Text>
+      {modes.map((name,i)=><Pressable key={name}
+        accessibilityRole="radio" accessibilityLabel={name} accessibilityState={{checked:mode===i}}
+        disabled={loading||saving} onPress={()=>chooseMode(i)} style={[s.option,mode===i&&filled()]}>
+        {(!artwork||viewport.width>=390)&&<Ionicons name={i===2?'git-network-outline':i?'lock-closed-outline':'move-outline'} size={16} color={mode===i?'white':colors.ink}/>}
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[s.mode,mode===i&&{color:'white'}]}>{name}</Text>
       </Pressable>)}
     </View>
   );
   return <View style={s.editor}>
     <View style={s.row}>
-      <Pressable accessibilityRole="button" onPress={cancel} style={s.button}><Text style={s.label}>Cancel</Text></Pressable>
-      <Text style={s.heading} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
-      <Pressable disabled={loading||saving||!ratio} accessibilityRole="button" accessibilityLabel="Apply crop"
+      <Pressable accessibilityRole="button" onPress={cancel} style={s.button}><Text style={s.label}>{review?'Retake':'Cancel'}</Text></Pressable>
+      <Text style={s.heading} numberOfLines={1} adjustsFontSizeToFit>{review?'Check your photo':label}</Text>
+      <Pressable disabled={loading||saving||!ratio} accessibilityRole="button" accessibilityLabel={review?'Use photo':'Apply crop'}
         onPress={commit} style={[s.button,filled(),(loading||saving||!ratio)&&{opacity:.55}]}>
-        <Text style={[s.label,{color:'white'}]}>Apply</Text>
+        <Text style={[s.label,{color:'white'}]}>{review?'Use photo':'Apply'}</Text>
       </Pressable>
     </View>
     {!compact&&<Text style={s.title}>Crop &amp; straighten</Text>}
+    {review?.undoDelete&&<Pressable accessibilityRole="button" onPress={review.undoDelete} style={s.button}>
+      <Ionicons name="arrow-undo-outline" size={18} color={accent()}/><Text style={s.label}>Undo delete</Text>
+    </Pressable>}
     {!inline&&selector}
     <View style={s.stage} onLayout={e=>measure(e.nativeEvent.layout)}>
       {!!width&&<View style={{width,height}}>
@@ -227,19 +299,26 @@ export default function Crop({original,label,turns,previous,cancel,apply}:Props)
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           <Svg width={width} height={height}>
             <Path fill="#1e130f" fillOpacity={.61} fillRule="evenodd" d={'M0 0H'+width+'V'+height+'H0Z M'+coords+'Z'}/>
-            {[1/3,2/3].flatMap(t=>[0,1].map(i=>{
+            {!tracing&&[1/3,2/3].flatMap(t=>[0,1].map(i=>{
               const a=interpolate(overlay[i],overlay[i+1],t);
               const b=interpolate(overlay[(i+3)%4],overlay[i+2],t);
               return <Line key={t+'-'+i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="white" opacity={.55}/>;
             }))}
             <Polygon points={coords} fill="none" stroke="#fff1ba" strokeWidth={2}/>
-            {!!showFold&&<Line x1={overlay[seam].x} y1={overlay[seam].y}
+            {!tracing&&!!showFold&&<Line x1={overlay[seam].x} y1={overlay[seam].y}
               x2={overlay[(seam+1)%4].x} y2={overlay[(seam+1)%4].y}
               stroke="#9d4248" strokeWidth={3} strokeDasharray="7 5"/>}
           </Svg>
         </View>
-        <View {...pan} style={[StyleSheet.absoluteFill,s.drag]}/>
-        {overlay.map((p,i)=><Grip key={i} index={i} point={p} begin={begin} move={(x,y)=>move(i,x,y)}/>)}
+        {tracing?<Pressable accessible={false} style={StyleSheet.absoluteFill}
+          onPress={e=>addPoint(e.nativeEvent.locationX,e.nativeEvent.locationY)}/>:
+          <View {...pan} style={[StyleSheet.absoluteFill,s.drag]}/>}
+        {overlay.map((p,i)=><Grip key={i} index={i} point={p} selected={tracing?selected===i:undefined}
+          insert={tracing?()=>{
+            const midpoint=interpolate(p,overlay[(i+1)%overlay.length],.5);
+            addPoint(midpoint.x,midpoint.y);
+          }:undefined}
+          begin={()=>{begin();if(tracing)select(i);}} move={(x,y)=>move(i,x,y)}/>)}
       </View>}
       {(loading||saving)&&<View style={s.wait}>
         <ActivityIndicator size="large" color="#fff1ba"/>
@@ -247,20 +326,36 @@ export default function Crop({original,label,turns,previous,cancel,apply}:Props)
       </View>}
     </View>
     <Text numberOfLines={compact?1:2} adjustsFontSizeToFit style={[s.note,compact&&{height:24,paddingTop:3}]} accessibilityLiveRegion="polite">
-      {error||(loading?' ':showFold?'Fold found · '+label+' selected.':fixed?
+      {error||(loading?' ':tracing?
+        'Tap an edge to add a point. Drag points to trace the artwork. The area outside will be white.':
+        showFold?'Fold found · '+label+' selected.':fixed?
         'Drag a corner to resize, or drag inside to move.':
         hint&&!crease?'Check the fold. Drag the corners to fit the '+hint+' page.':
+        review&&auto?'Adjust the corners, then tap “Use photo” to straighten the artwork.':
         auto||previous?'Drag the corners or move the selection.':'No clear edges found. Drag the corners by hand.')}
     </Text>
-    <View style={[s.row,{justifyContent:'center',gap:inline?2:12}]}>
+    <View style={[s.row,{justifyContent:'center',gap:inline||review?2:12}]}>
       {inline&&selector}
-      <Pressable disabled={!auto||saving} accessibilityRole="button" onPress={()=>{if(auto)set(auto);}}
-        style={[s.button,!auto&&{opacity:.4}]}>
+      {review&&<Pressable disabled={loading||saving||!ratio} accessibilityRole="button" accessibilityLabel="Rotate 90°"
+        onPress={rotate} style={[s.button,s.reviewTool]}>
+        <Ionicons name="refresh-outline" size={18} color={accent()}/><Text style={s.label}>Rotate</Text>
+      </Pressable>}
+      {tracing?[
+        {name:'Undo',disabled:!history.length,press:undo},
+        {name:'Remove point',disabled:selected===null||outline.length<=3,
+          press:()=>changeOutline(outline.filter((_,i)=>i!==selected),null)},
+      ].map(({name,disabled,press})=><Pressable key={name} accessibilityRole="button" accessibilityLabel={name}
+        disabled={disabled||saving} onPress={press} style={[s.button,s.reviewTool,disabled&&{opacity:.4}]}>
+        <Text style={s.label}>{name}</Text>
+      </Pressable>):<>
+      <Pressable disabled={!auto||saving} accessibilityRole="button" onPress={()=>{if(auto)changeFrame(auto);}}
+        style={[s.button,review&&s.reviewTool,!auto&&{opacity:.4}]}>
         <Ionicons name="scan-outline" size={18} color={accent()}/><Text style={s.label}>Auto</Text>
       </Pressable>
-      <Pressable disabled={loading||saving} accessibilityRole="button" onPress={()=>set(full)} style={s.button}>
+      <Pressable disabled={loading||saving} accessibilityRole="button" onPress={()=>changeFrame(full)} style={[s.button,review&&s.reviewTool]}>
         <Ionicons name="expand-outline" size={18} color={accent()}/><Text style={s.label}>Full photo</Text>
       </Pressable>
+      </>}
     </View>
   </View>;
 }
@@ -275,6 +370,7 @@ const s=StyleSheet.create({
   heading:{fontFamily:fonts.serif,fontSize:23,color:colors.ink,textAlign:'center',flex:1},
   title:{fontFamily:fonts.serif,fontSize:30,color:colors.ink,textAlign:'center',marginBottom:12},
   button:{minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:14,borderRadius:24,flexDirection:'row',gap:7},
+  reviewTool:{paddingHorizontal:7,gap:4},
   label:{fontFamily:fonts.sans,fontSize:15,color:colors.ink},
   note:{height:50,lineHeight:18,fontFamily:fonts.sans,fontSize:14,color:colors.ink,textAlign:'center',paddingHorizontal:12,paddingTop:12},
   stage:{flex:1,alignItems:'center',justifyContent:'center',backgroundColor:'#30231f',overflow:'hidden'},

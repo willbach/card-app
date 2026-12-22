@@ -1,3 +1,5 @@
+import {artworkAlbums,fullDate} from './artwork';
+import type {Card} from './shared';
 import {confirmBack} from './confirmBack';
 import {EdgeBack} from './EdgeBack';
 import {randomUUID} from 'expo-crypto';
@@ -10,7 +12,7 @@ import {Image} from 'expo-image';
 import {Ionicons} from '@expo/vector-icons';
 import Svg,{Defs,LinearGradient,Path,Pattern,Rect,Stop} from 'react-native-svg';
 import {colors,fonts,images} from './shared';
-import {themes,motifs,colors as cloth,gold} from './coverArt';
+import {starterAlbums,themes,motifs,colors as cloth,gold} from './coverArt';
 
 export const albumCovers = new Map([
   ['Christmas', images.album1], ['Birthdays', images.album2],
@@ -25,25 +27,36 @@ export const inspiration = [
   {name:'Weddings',motif:'rings',color:'violet'},
   {name:'Anniversaries',motif:'flutes',color:'plum'},
   {name:'Special moments',motif:'butterfly',color:'teal'},
+  ...themes.filter(t=>t.category==='Artwork'),
 ];
+export function starterDesign(title:string):Design|null {
+  const match=starterAlbums.find(a=>a.name===title);
+  return match?{color:match.color,motif:match.motif}:null;
+}
 const first={color:cloth[0].id,motif:motifs[0].id};
-type Album={title:string;children:string[];design:Design|null};
+// Child IDs stay separate from the account owner. Older albums with no children are personal.
+type Album={title:string;children:string[];includeMe?:boolean;design:Design|null};
 export type AlbumBackup=[string,Album,[string,string][]][];
 type Filter=string[]|null;
-export const matchesFilter=(filter:Filter,ids:string[])=>filter===null ||
-  (filter.length===0 ? ids.length===0 : ids.some(id=>filter.includes(id)));
+export const matchesFilter=(filter:Filter,ids:string[],includeMe=false)=>filter===null ||
+  (filter.length===0 ? !ids.length||includeMe : ids.some(id=>filter.includes(id)));
 const cleanName=(value:string)=>value.trim().replace(/\s+/g,' ');
 const Covers=createContext<{
   records:Map<string,Album>;
   backup:(ids:string[])=>AlbumBackup;
-  restore:(albums:AlbumBackup,sections?:[string,string][],catalog?:boolean)=>void;
+  fileArtwork:(card:Card,preview?:boolean)=>ReturnType<typeof artworkAlbums>;
+  restore:(albums:AlbumBackup,sections?:[string,string][],catalog?:boolean,childAlbums?:boolean,birthdays?:[string,string][])=>void;
+  childAlbums:boolean;
+  setChildAlbums:(enabled:boolean)=>void;
   revision:number;
   childrenFor:(id:string)=>string[];
+  includesMe:(id:string)=>boolean;
   title:(id:string)=>string;
   label:(id:string)=>string;
   children:string[];
   childName:(id:string)=>string;
-  saveChild:(id:string,name:string)=>string;
+  birthdays:Map<string,string>;
+  saveChild:(id:string,name:string,birthday:string)=>string;
   removeChild:(id:string,names:Iterable<string>)=>void;
   filter:Filter;
   filterBy:(child:Filter)=>void;
@@ -59,19 +72,39 @@ export function CoverProvider({children,add,renamed}:{children:React.ReactNode;a
   const [names,setNames]=useState(new Map<string,string>());
   const childName=(id:string)=>names.get(id)??'';
 
-  const saveChild=(current:string,name:string)=>{
+  const [birthdays,setBirthdays]=useState(new Map<string,string>());
+  const saveChild=(current:string,name:string,birthday:string)=>{
     edited();
     const id=current||'child-'+randomUUID();
     localChanges.add(id);
     setNames(old=>new Map(old).set(id,name));
+    setBirthdays(old=>{
+      const next=new Map(old);
+      if(birthday)next.set(id,birthday);else next.delete(id);
+      return next;
+    });
     if(current)renamed(id,name);
     return id;
   };
   // null means All albums, an empty array means My albums.
   const [filter,filterBy]=useState<Filter>(null);
+  // Keep the controls available for older catalogs with child sections.
+  const [choice,setChoice]=useState<boolean>();
+  const changedChoice=React.useRef(false);
+  const childAlbums=choice??(names.size>0);
+  const setChildAlbums=(enabled:boolean)=>{
+    changedChoice.current=true;
+    if(!enabled)filterBy(null);
+    setChoice(enabled);
+    edited();
+  };
   const title=(id:string)=>records.get(id)?.title??id;
   const childrenFor=(id:string)=>records.get(id)?.children??[];
-  const label=(id:string)=>[title(id),childrenFor(id).map(childName).join(' & ')].filter(Boolean).join(' · ');
+  const includesMe=(id:string)=>!childrenFor(id).length||records.get(id)?.includeMe===true;
+  const label=(id:string)=>{
+    const ids=childrenFor(id);
+    return ids.length?[title(id),[...(includesMe(id)?['Me']:[]),...ids.map(childName)].join(' & ')].join(' · '):title(id);
+  };
   const removeChild=(id:string,albums:Iterable<string>)=>{
     edited();
     localChanges.add(id);
@@ -97,6 +130,7 @@ export function CoverProvider({children,add,renamed}:{children:React.ReactNode;a
     }
     set(next);
     setNames(old=>{const left=new Map(old);left.delete(id);return left;});
+    setBirthdays(old=>{const next=new Map(old);next.delete(id);return next;});
     const remaining=filter?.filter(child=>child!==id);
     filterBy(remaining?.length?remaining:null);
   };
@@ -108,15 +142,27 @@ export function CoverProvider({children,add,renamed}:{children:React.ReactNode;a
     localChanges.add(id);
     set(old=>new Map(old).set(id,album));
     if(id!=='Other')add(id);
-    if(!matchesFilter(filter,album.children))filterBy(album.children);
+    if(!matchesFilter(filter,album.children,album.includeMe))filterBy(album.children);
     return id;
+  };
+  const fileArtwork=(card:Card,preview=false)=>{
+    const result=artworkAlbums(card,records,names,()=>'album-'+randomUUID());
+    for(const [id,album] of result.created){
+      album.design??=starterDesign(album.title);
+      if(!preview)save(id,album);
+    }
+    return result;
   };
   const backup=(ids:string[]):AlbumBackup=>[...new Set(ids)].filter(id=>records.has(id)).map(id=>{
     const record=records.get(id)!;
     return [id,record,record.children.map(child=>[child,childName(child)])];
   });
-  const restore=(saved:AlbumBackup,sections:[string,string][]=[],catalog=false)=>{
-    if(!saved.length&&!sections.length)return;
+  const restore=(saved:AlbumBackup,sections:[string,string][]=[],catalog=false,enabled?:boolean,dates:[string,string][]=[])=>{
+    if(catalog)setBirthdays(old=>new Map([...dates.filter(([id])=>!localChanges.has(id)),...Array.from(old).filter(([id])=>localChanges.has(id))]));
+    if(catalog&&!changedChoice.current&&typeof enabled==='boolean')setChoice(enabled);
+    // Even an empty catalog needs a render to apply pending onboarding choices
+    // after CloudLibrary finishes merging the incoming snapshot.
+    if(!catalog&&!saved.length&&!sections.length)return;
     for(const [id] of saved)if(id!=='Other')add(id);
     set(old=>{
       const next=new Map(old);
@@ -134,8 +180,8 @@ export function CoverProvider({children,add,renamed}:{children:React.ReactNode;a
       return next;
     });
   };
-  return <Covers.Provider value={{records,revision,backup,restore,title,label,childrenFor,filter,filterBy,save,
-    children:[...names.keys()],childName,saveChild,removeChild}}>{children}</Covers.Provider>;
+  return <Covers.Provider value={{records,revision,backup,fileArtwork,restore,childAlbums,setChildAlbums,title,label,childrenFor,includesMe,filter,filterBy,save,
+    children:[...names.keys()],childName,birthdays,saveChild,removeChild}}>{children}</Covers.Provider>;
 }
 
 function OwnerPortrait({id,size}:{id:string;size:number}){
@@ -149,20 +195,20 @@ function OwnerPortrait({id,size}:{id:string;size:number}){
   return <ChildAvatar id={id} name={name} size={size} initials={initials}/>;
 }
 
-export function OwnerBadges({ids}:{ids:string[]}){
+export function OwnerBadges({ids,includeMe}:{ids:string[];includeMe?:boolean}){
   return <View style={s.badges} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
-    {!ids.length&&<View style={s.badge}><OwnerAvatar size={22}/></View>}
+    {(includeMe||!ids.length)&&<View style={s.badge}><OwnerAvatar size={22}/></View>}
     {ids.slice(0,2).map(id=><View key={id} style={s.badge}><OwnerPortrait id={id} size={22}/></View>)}
     {ids.length>2&&<View style={s.badge}><Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.1}
       style={{fontFamily:fonts.sans,fontSize:10,color:'#49593A'}}>+{ids.length-2}</Text></View>}
   </View>;
 }
 
-export function ChildPicker({selected,toggle,albums=[],onRecipientCreated}:{
-  albums?:Iterable<string>;selected?:string[];toggle?:(id:string)=>void;
+export function ChildPicker({selected,includeMe,toggle,albums=[],onRecipientCreated,artist=false}:{
+  artist?:boolean;albums?:Iterable<string>;selected?:string[];includeMe?:boolean;toggle?:(id:string)=>void;
   onRecipientCreated?:(id:string,name:string)=>void;
 }) {
-  const {children,childName,saveChild,removeChild,filter,filterBy}=useAlbums();
+  const {children,childName,birthdays,saveChild,removeChild,filter,filterBy}=useAlbums();
   const photos=useChildPhotos();
   const draftId='draft-'+useId();
   const [busy,setBusy]=useState(false);
@@ -170,6 +216,10 @@ export function ChildPicker({selected,toggle,albums=[],onRecipientCreated}:{
   const [choosing,choose]=useState(false);
   const [confirming,confirm]=useState(false);
   const [draft,type]=useState('');
+  const [dob,setDob]=useState('');
+  const now=new Date();
+  const today=new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+  const invalidDob=!!dob&&(!fullDate(dob)||dob>today);
   const clean=cleanName(draft);
   const exists=['All albums','My albums',...children.filter(id=>id!==editing).map(childName)]
     .some(name=>name.toLowerCase()===clean.toLowerCase());
@@ -177,6 +227,7 @@ export function ChildPicker({selected,toggle,albums=[],onRecipientCreated}:{
     choose(false);confirm(false);setBusy(false);
     if(id)photos.begin(id,draftId);
     else photos.cancel(draftId);
+    setDob(birthdays.get(id)??'');
     type(id?childName(id):'');
     show(id);
   };
@@ -189,8 +240,8 @@ export function ChildPicker({selected,toggle,albums=[],onRecipientCreated}:{
     cancel();
   };
   const submit=()=>{
-    if(busy||!clean||exists||editing===null)return;
-    const id=saveChild(editing,clean);
+    if(busy||invalidDob||!clean||exists||editing===null)return;
+    const id=saveChild(editing,clean,dob);
     photos.commit(draftId,id);
     if(onRecipientCreated)onRecipientCreated(id,clean);
     else if(toggle)toggle(id);else if(!editing)filterBy([id]);
@@ -205,7 +256,7 @@ export function ChildPicker({selected,toggle,albums=[],onRecipientCreated}:{
   const chip=(id:string|null)=>{
     const text=id===null?'All albums':id?childName(id):'My albums';
     const current=selected??filter;
-    const active=id===null?current===null:id?!!current?.includes(id):current?.length===0;
+    const active=id===null?current===null:id?!!current?.includes(id):(includeMe??current?.length===0);
     return <Pressable key={id??'all'} accessibilityRole="checkbox" accessibilityLabel={text}
       accessibilityState={{checked:active}} aria-checked={active}
       onPress={()=>pick(id)} style={[s.person,id!==null&&{paddingLeft:5,gap:7},active&&filled()]}>
@@ -247,7 +298,7 @@ export function ChildPicker({selected,toggle,albums=[],onRecipientCreated}:{
                 </Pressable>)}
                 <Pressable accessibilityRole="button" onPress={cancel} style={s.button}><Text style={s.text}>Cancel</Text></Pressable>
               </>:confirming&&editing?<><Text style={s.title}>Delete {childName(editing)}’s section?</Text>
-                <Text style={s.text}>No cards or albums will be deleted. Shared albums stay with the other children. Albums only in this section move to My albums.</Text>
+                <Text style={s.text}>No memories or albums will be deleted. Shared albums stay with the other children. Albums only in this section move to My albums.</Text>
                 <Text style={s.value}>The child’s photo will be removed. Albums with matching names will be numbered to keep them distinct.</Text>
                 <Pressable accessibilityRole="button" accessibilityLabel="Confirm delete section" onPress={erase} style={[s.button,s.primary,{backgroundColor:'#92373A'}]}>
                   <Text style={[s.text,{color:'white'}]}>Delete section</Text>
@@ -255,16 +306,20 @@ export function ChildPicker({selected,toggle,albums=[],onRecipientCreated}:{
                 <Pressable accessibilityRole="button" accessibilityLabel="Keep section" onPress={()=>confirm(false)} style={s.button}><Text style={s.text}>Keep section</Text></Pressable>
               </>:<>
               <Text style={s.title}>{editing?'Edit child':'Add child'}</Text>
-              <Text style={s.value}>{editing?'Changing the name or photo keeps every album in this section.':onRecipientCreated?'This adds a child to Albums and selects them as the recipient.':'Create a section for a child’s albums. No contact or card needed.'}</Text>
+              <Text style={s.value}>{editing?'Changing the name or photo keeps every album in this section.':artist?'Create a profile in Albums and select this child as the artist.':onRecipientCreated?'This adds a child to Albums and selects them as the recipient.':'Create a section for a child’s albums. No contact or card needed.'}</Text>
               <TextInput accessibilityLabel="Child’s name" placeholder="Child’s name" maxLength={40}
                 value={draft} onChangeText={type} returnKeyType="done"
                 placeholderTextColor="#806f67" style={[s.input,s.text]}/>
               {exists&&<Text style={s.error}>That section already exists.</Text>}
+              <Text style={s.value}>Birthday (optional) · Shows age on artwork</Text>
+              <TextInput accessibilityLabel="Child’s birthday" placeholder="YYYY-MM-DD" maxLength={10} value={dob}
+                onChangeText={setDob} placeholderTextColor="#806f67" style={[s.input,s.text]}/>
+              {invalidDob&&<Text style={s.error}>Enter a valid birthday up to today in YYYY-MM-DD format.</Text>}
               <ChildPhotoEditor id={draftId} name={clean} onBusy={setBusy}/>
               <View style={{flexDirection:'row',justifyContent:'space-between',gap:8}}>
                 <Pressable accessibilityRole="button" accessibilityLabel={editing?'Cancel editing child':'Cancel adding child'} onPress={cancel} style={s.button}><Text style={s.text}>Cancel</Text></Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel={editing?'Save child':'Create section'} disabled={busy||exists||!clean}
-                  style={[s.button,s.primary,filled(),(busy||exists||!clean)&&{opacity:.45}]} onPress={submit}>
+                <Pressable accessibilityRole="button" accessibilityLabel={editing?'Save child':'Create section'} disabled={busy||invalidDob||exists||!clean}
+                  style={[s.button,s.primary,filled(),(busy||invalidDob||exists||!clean)&&{opacity:.45}]} onPress={submit}>
                   <Text style={[s.text,{color:'white'}]}>{editing?'Save child':'Create section'}</Text>
                 </Pressable>
               </View>
@@ -331,7 +386,7 @@ export function Cover({name,design,mini=false}:{name:string;design?:Design|null;
   const original=albumCovers.get(value);
   const selected=design===undefined?records.get(name)?.design:design;
   if(original&&!selected)return <Image style={s.book} source={original} contentFit="fill"/>;
-  const choice=selected??first;
+  const choice=selected??starterDesign(value)??first;
   const title=value||'My album';
   const longest=Math.max(...title.split(/\s+/).map(word=>word.length));
   const size=w*Math.min(title.length>28?.103:title.length>14?.13:.158, Math.max(.095,1.66/longest));
@@ -348,50 +403,57 @@ export function Cover({name,design,mini=false}:{name:string;design?:Design|null;
   </View>;
 }
 
-const tabs=['Custom','Life events','Holidays'] as const;
+const tabs=['Custom','Life events','Holidays','Artwork'] as const;
 
 type Props={
   names:Iterable<string>;
   initialName?:string;
   preselected?:string[];
   showChildren?:boolean;
+  artwork?:boolean;
   suggestion?:Design & {name:string};
   close:()=>void;
   finish:(name:string)=>void;
 };
 
-export function CoverEditor({names,initialName,suggestion,preselected,showChildren,close,finish}:Props){
+export function CoverEditor({names,initialName,suggestion,preselected,showChildren,artwork,close,finish}:Props){
   const {height,width}=useWindowDimensions();
-  const {records,title,childrenFor,save,children,childName}=useAlbums();
-  const [expanded,expand]=useState(!!showChildren);
+  const {records,title,childrenFor,includesMe,save,children,childName,childAlbums}=useAlbums();
+  const [expanded,expand]=useState(childAlbums&&!!showChildren);
   const [assigned,assign]=useState(initialName?childrenFor(initialName):preselected??[]);
-  const toggle=(name:string)=>assign(old=>!name?[]:old.includes(name)?old.filter(n=>n!==name):[...old,name]);
-  const [tab,setTab]=useState<typeof tabs[number]>('Custom');
+  const [includeMe,setIncludeMe]=useState(initialName?includesMe(initialName):!assigned.length);
+  const toggle=(id:string)=>{
+    if(!id)setIncludeMe(value=>!value);
+    else assign(old=>old.includes(id)?old.filter(n=>n!==id):[...old,id]);
+  };
+  const owners=[...(includeMe?['My albums']:[]),...assigned.map(childName)].join(' · ');
+  const [tab,setTab]=useState<typeof tabs[number]>(artwork?'Artwork':'Custom');
   const landscape=width>height&&width>=540;
   const [value,type]=useState(initialName?title(initialName):suggestion?.name??'');
-  const [selection,set]=useState<Design|null>(()=>initialName?records.get(initialName)?.design??null:suggestion??first);
+  const [selection,set]=useState<Design|null>(()=>initialName?records.get(initialName)?.design??starterDesign(title(initialName)):suggestion??(artwork?themes.find(t=>t.category==='Artwork'):undefined)??first);
   const design=selection??first;
   const clean=cleanName(value);
   const exists=Array.from(names).some(id=>id!==initialName&&title(id).toLowerCase()===clean.toLowerCase()&&
     childrenFor(id).length===assigned.length&&childrenFor(id).every(name=>assigned.includes(name)));
   const reserved=clean.toLowerCase()==='other'&&initialName!=='Other';
-  const invalid=!clean||exists||reserved;
+  const invalid=!clean||exists||reserved||!owners;
   const original=initialName===clean&&albumCovers.has(clean);
   const pristine=original&&!selection;
   const commit=()=>{
     if(invalid)return;
-    const id=save(initialName,{title:clean,design:selection,children:children.filter(n=>assigned.includes(n))});
+    const id=save(initialName,{title:clean,design:selection,children:children.filter(n=>assigned.includes(n)),
+      ...(includeMe&&assigned.length?{includeMe:true}:{})});
     finish(id);
   };
-  const error=reserved?'Other is reserved for unfiled cards.':exists?'This album already exists.':'Enter an album name.';
+  const error=!owners?'Choose My albums or a child.':reserved?'Other is reserved for unfiled cards.':exists?'This album already exists.':'Enter an album name.';
   const current=colorFor(design);
   const motif=artFor(design);
   const preview=landscape?Math.min(138,Math.max(52,(height-200)*.65)):Math.min(148,Math.max(74,height*.166),width*.34);
-  const initial=React.useRef({value,selection,assigned});
+  const initial=React.useRef({value,selection,assigned,includeMe});
   const previous=()=>{
     if(expanded){expand(false);return;}
     const before=initial.current;
-    const changed=value!==before.value || selection!==before.selection ||
+    const changed=value!==before.value || selection!==before.selection || includeMe!==before.includeMe ||
       assigned.length!==before.assigned.length || assigned.some(id=>!before.assigned.includes(id));
     if(!confirmBack(changed,close))close();
   };
@@ -405,7 +467,7 @@ export function CoverEditor({names,initialName,suggestion,preselected,showChildr
               <Pressable style={s.button} accessibilityRole="button" onPress={close}>
                 <Text style={s.text}>Cancel</Text>
               </Pressable>
-              <Text style={s.title} numberOfLines={1} adjustsFontSizeToFit>{initialName?'Edit album':'New album'}</Text>
+              <Text style={s.title} numberOfLines={1} adjustsFontSizeToFit>{initialName?'Edit album':artwork?'New artwork album':'New album'}</Text>
               <Pressable style={[s.button,s.primary,filled(),invalid&&{opacity:.52}]} accessibilityRole="button" onPress={commit}
                 disabled={invalid} accessibilityState={{disabled:invalid}}>
                 <Text style={[s.text,{color:'white'}]}>{initialName?'Save':'Create'}</Text>
@@ -421,7 +483,7 @@ export function CoverEditor({names,initialName,suggestion,preselected,showChildr
                   {initialName==='Other'?<Text style={s.albumTitle} numberOfLines={2}>{clean}</Text>:<>
                     <Text style={s.text}>Album name</Text>
                     <TextInput value={value} onChangeText={type} accessibilityLabel={initialName?"Album name":"New album name"} maxLength={48}
-                      style={[s.text,s.input]} placeholder="e.g. Birthday cards 2026" placeholderTextColor="#806f67" returnKeyType="done"/>
+                      style={[s.text,s.input]} placeholder={artwork?'e.g. First drawings':'e.g. Birthday cards 2026'} placeholderTextColor="#806f67" returnKeyType="done"/>
                     {!!value&&invalid&&<Text style={s.error} accessibilityLiveRegion="polite">{error}</Text>}
                   </>}
                   {original&&<Pressable disabled={pristine} accessibilityRole="button" style={s.restore} onPress={()=>set(null)}>
@@ -430,15 +492,15 @@ export function CoverEditor({names,initialName,suggestion,preselected,showChildr
                 </View>
               </View>
               <View style={{flex:1}}>
-                {initialName!=='Other'&&<Pressable accessibilityRole="button" accessibilityLabel="Choose children" accessibilityState={{expanded}}
+                {childAlbums&&initialName!=='Other'&&<Pressable accessibilityRole="button" accessibilityLabel="Choose children" accessibilityState={{expanded}}
                   onPress={()=>expand(!expanded)} style={[s.sectionToggle,{borderColor:accent()+'55'}]}>
                   <Ionicons name="people-outline" size={19} color={accent()}/>
-                  <Text numberOfLines={1} style={[s.text,{flex:1,fontSize:14}]}>{assigned.length?'Children · '+assigned.map(childName).join(' & '):'My albums · Choose children'}</Text>
+                  <Text numberOfLines={1} style={[s.text,{flex:1,fontSize:14}]}>{owners||'Choose where to show this album'}</Text>
                   <Ionicons name={expanded?'chevron-up':'chevron-down'} size={18} color={accent()}/>
                 </Pressable>}
                 {expanded?<ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
-                  <Text style={s.value}>Choose one or more children. With none selected, this album belongs to My albums.</Text>
-                  <ChildPicker selected={assigned} toggle={toggle}/>
+                  <Text style={s.value}>Choose My albums, one or more children, or both. Changes to this album appear everywhere you select.</Text>
+                  <ChildPicker selected={assigned} includeMe={includeMe} toggle={toggle}/>
                   <Pressable accessibilityRole="button" style={[s.button,s.primary,filled()]} onPress={()=>expand(false)}>
                     <Text style={[s.text,{color:'white'}]}>Back to cover</Text>
                   </Pressable>
@@ -446,7 +508,7 @@ export function CoverEditor({names,initialName,suggestion,preselected,showChildr
                 <View style={s.tabs} accessibilityRole="tablist">
                   {tabs.map(name=><Pressable key={name} accessibilityRole="tab" accessibilityState={{selected:tab===name}}
                     accessibilityLabel={name} onPress={()=>setTab(name)} style={[s.tab,tab===name&&filled()]}>
-                    <Text style={[s.text,{fontSize:14},tab===name&&{color:'white'}]}>{name}</Text>
+                    <Text numberOfLines={1} adjustsFontSizeToFit style={[s.text,{fontSize:14},tab===name&&{color:'white'}]}>{name}</Text>
                   </Pressable>)}
                 </View>
                 <ScrollView key={tab} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={s.body}>

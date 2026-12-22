@@ -9,17 +9,13 @@ The category is Lifestyle. The support address is will@galebach.xyz.
 
 ## Review notes
 
-Choose **Explore the sample collection** on the sign-in screen. Open a card from Home, browse Cards, then check Albums and People. The sample collection uses bundled images and does not save to an account.
-
-Sign in to test personal scans and reminders. Use the center scan button to photograph or import a card. Return to Home after saving a draft and reopen it. Tap the gear on Home. Under Card reminders, choose Enable notifications. Push delivery requires notification permission on a physical device.
-
-To delete an account, tap the gear on Home and select **Delete account**. Confirm to request permanent removal.
+See [the private review instructions](en-US/review_notes.txt). Keep credentials and promotional codes out of this file.
 
 ## Before submission
 
 - Provide App Review with access to the signed-in features. A sample collection alone does not demonstrate cloud sync or push delivery.
 - Include onboarding analytics in the privacy responses. The service links a random installation ID, walkthrough version, start time and signup outcome to an account ID after sign-in.
-- Check privacy responses for account email, names, user ID, device push token, user photos, notes, plan details and provider logs. Review the current Clerk, Cloudflare and Expo settings before making a declaration.
+- Check privacy responses for account email, names, optional child birthdays, artwork, user ID, device push token, user photos, notes, plan details and provider logs. Review the current Clerk, Cloudflare and Expo settings before making a declaration.
 - Check the final age rating and export compliance against the shipping binary. The account holder confirmed content rights, availability, pricing and contact details.
 - Confirm working Apple and Google sign-in, email verification, two-account isolation, camera capture, restoring a saved scan and receiving a notification on a physical iPhone.
 - Verify that the Apple authorization is revoked when a user deletes an Apple-linked account. The Worker requests deletion from Clerk and retries failed requests.

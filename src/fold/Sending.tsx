@@ -1,3 +1,4 @@
+import {HintTarget} from './Hints';
 import {EdgeBack,useEdgeBack} from './EdgeBack';
 import * as remote from './reminderApi';
 import * as device from './deviceReminders';
@@ -9,8 +10,10 @@ import {ActivityIndicator, Linking, Alert, AppState, Keyboard, KeyboardAvoidingV
 import {Ionicons} from '@expo/vector-icons';
 import {Card, colors, fonts} from './shared';
 import {useAlbums} from './Covers';
-import {distinctNames} from './senders';
-import {birthdays, blank, calendarEvent, christmas, Entry, keyFor, localDay, members, Recipient, sharedAddressChange, validBirthday} from './planner';
+import {distinctNames,peopleNames} from './senders';
+import {usePortraitCatalog} from './PersonPhotos';
+import {Avatar} from './PersonPhotos';
+import {birthdays, blank, calendarEvent, christmas, Entry, keyFor, localDay, members, Recipient, recipientChoices, sharedAddressChange, validBirthday} from './planner';
 
 type Notice={id:string;action:'mark'|'later'|'view'};
 let writes=Promise.resolve();
@@ -234,9 +237,65 @@ function ReminderField({list,date,change,label}:{list:string;date:string;change:
   </View>;
 }
 
-type FormProps={list:string;initial:string;close:()=>void;fixed?:boolean};
-function RecipientForm({list,initial,close,fixed}:FormProps) {
-  const {entries,find,save,defaults}=useLists();
+type PickerProps={cards:Card[];expanded:boolean;expand:(open:boolean)=>void};
+function RecipientPicker({cards,expanded,expand,list,value,choose,manual}:PickerProps&{
+  list:string;value:string;choose:(person:Recipient)=>void;manual:()=>void;
+}){
+  const {entries,find,demo}=useLists();
+  const [query,search]=useState('');
+  const {people:directory,peopleRevision}=usePortraitCatalog();
+  const choices=React.useMemo(()=>{
+    // Preserve pinned names and People sorting without inheriting a group filter.
+    return recipientChoices(directory.list(peopleNames(cards),'').map(directory.display),entries,list);
+  },[cards,entries,list,directory,peopleRevision]);
+  const filter=(name:string)=>keyFor(name).includes(keyFor(query));
+  const people=choices.people.filter(filter),others=choices.others.filter(filter);
+  const close=()=>{Keyboard.dismiss();expand(false);search('');};
+  const option=(name:string)=>{
+    const selected=keyFor(value)===keyFor(name);
+    return <Pressable key={name} accessibilityRole="button" accessibilityLabel={name} accessibilityState={{selected}}
+      style={[s.row,s.option]} onPress={()=>{
+        if(!selected)choose(find(name)?.person??blank(name));
+        close();
+      }}>
+      <Avatar name={name} demo={demo} size={30}/>
+      <Text style={[s.text,s.fill]}>{name}</Text>
+      {selected&&<Ionicons name="checkmark" size={20} color={accent()}/>}
+    </Pressable>;
+  };
+  return <View style={s.field}>
+    <Text style={s.text}>Recipient</Text>
+    <View style={s.dropdown}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Choose from People" accessibilityState={{expanded}}
+        accessibilityValue={{text:value}} style={[s.row,s.option]} onPress={()=>{
+          if(expanded)close();else{Keyboard.dismiss();search('');expand(true);}
+        }}>
+        <Ionicons name="people-outline" size={21} color={accent()}/>
+        <Text style={[s.text,s.fill]}>{value||'Choose from People'}</Text>
+        <Ionicons name={expanded?'chevron-up':'chevron-down'} size={19} color={accent()}/>
+      </Pressable>
+      {expanded&&<>
+        {choices.people.length+choices.others.length>6&&<TextInput accessibilityLabel="Search recipients"
+          style={[s.input,{margin:8}]} value={query} onChangeText={search} placeholder="Search names" placeholderTextColor="#806f67"/>}
+        <Pressable accessibilityRole="button" accessibilityLabel="Enter a new name" style={[s.row,s.option]}
+          onPress={()=>{close();manual();}}>
+          <Ionicons name="add-circle-outline" size={22} color={accent()}/>
+          <Text style={[s.text,{color:accent()}]}>Enter a new name</Text>
+        </Pressable>
+        {!!people.length&&<Text style={s.group}>People</Text>}
+        {people.map(option)}
+        {!!others.length&&<Text style={s.group}>Other sending lists</Text>}
+        {others.map(option)}
+        {!people.length&&!others.length&&<Text style={[s.note,{padding:12}]}>{query?'No matching names.':'No other recipients available. You can enter a new name.'}</Text>}
+      </>}
+    </View>
+  </View>;
+}
+
+type FormProps={list:string;initial:string;close:()=>void;fixed?:boolean;picker?:PickerProps};
+function RecipientForm({list,initial,close,fixed,picker}:FormProps) {
+  const {find,save,defaults}=useLists();
+  const [manual,typeName]=useState(false);
   const original=find(initial);
   const [p,set]=useState<Recipient>(original?.person??blank(initial));
   const match=find(p.name);
@@ -267,14 +326,12 @@ function RecipientForm({list,initial,close,fixed}:FormProps) {
         }}/>
     </View>;
   };
-  const suggestions=entries.filter(e=>!e.memberships.some(m=>m.list===list)&&
-    keyFor(e.person.name).includes(keyFor(p.name))).slice(0,5);
   return <View style={fixed?{gap:9}:s.panel}>
     <Text style={s.sub}>{fixed ? p.name : editing?'Edit recipient':'Add to '+list}</Text>
-    {!fixed&&field('name','Name')}
-    {!initial&&!match&&!!suggestions.length&&<View style={s.wrap}>
-      {suggestions.map(({person})=><Button key={person.name} text={person.name} press={()=>set(person)}/>)}
-    </View>}
+    {picker&&<RecipientPicker {...picker} list={list} value={manual?'':p.name}
+      choose={person=>{typeName(false);set(person);}}
+      manual={()=>{if(!manual)set(blank());typeName(true);}}/>}
+    {!fixed&&(!picker||manual)&&field('name','Name')}
     {duplicate&&<Text style={s.error}>{original?'Another recipient already uses this name.':'Already on this list.'}</Text>}
     {(original||match)&&<Text style={s.note}>Name, address and notes are shared across lists. Reminders are separate.</Text>}
     {(!fixed||list!==birthdays)&&<>
@@ -495,7 +552,8 @@ function DefaultDate({list}:{list:string}){
   </View>;
 }
 
-export function Sending({back}:{back:()=>void}) {
+export function Sending({back,cards}:{back:()=>void;cards:Card[]}) {
+  const [expanded,expand]=useState(false);
   const {entries,lists,today,change,create,setDefault,showNotice,time,snooze,native,error,enabled,connected}=useLists();
   const [list,select]=useState('');
   const [form,setForm]=useState<string|null>(null);
@@ -505,9 +563,9 @@ export function Sending({back}:{back:()=>void}) {
   const [firstDate,setFirstDate]=useState('');
   const duplicate=lists.some(l=>keyFor(l)===keyFor(name));
   const rows=members(entries,list,today,time);
-  const close=()=>{setForm(null);setRemove('');show(false);type('');setFirstDate('');};
+  const close=()=>{expand(false);setForm(null);setRemove('');show(false);type('');setFirstDate('');};
   const go=(destination:string)=>{close();select(destination);};
-  const previous=()=>form!==null||creating||remove?close():list?go(''):back();
+  const previous=()=>expanded?expand(false):form!==null||creating||remove?close():list?go(''):back();
   useEdgeBack(previous);
   return <KeyboardAvoidingView style={s.fill} behavior={Platform.OS==='ios'?'padding':undefined}>
     <ScrollView key={list+'|'+form} contentContainerStyle={s.container} keyboardShouldPersistTaps="handled">
@@ -518,10 +576,10 @@ export function Sending({back}:{back:()=>void}) {
         <Text style={[s.heading,s.fill]}>{list||'Sending lists'}</Text>
       </View>
       {!list?<>
-        {lists.map(title=>{
+        {lists.map((title,index)=>{
           const all=members(entries,title,today,time);
           const next=all.find(m=>!m.done)?.alert;
-          return <Pressable key={title} accessibilityLabel={title} accessibilityRole="button"
+          const item=<Pressable key={title} accessibilityLabel={title} accessibilityRole="button"
             style={[s.row,s.panel]} onPress={()=>go(title)}>
             <Ionicons name={title===birthdays?'gift-outline':title.startsWith('Christmas ')?'snow-outline':'mail-outline'}
               size={25} color={accent()}/>
@@ -532,6 +590,7 @@ export function Sending({back}:{back:()=>void}) {
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.ink}/>
           </Pressable>;
+          return index===0?<HintTarget key={title} screen="sending">{item}</HintTarget>:item;
         })}
         {creating?<View style={s.panel}>
           <TextInput autoFocus accessibilityLabel="List name" style={s.input} placeholder="List name"
@@ -546,7 +605,8 @@ export function Sending({back}:{back:()=>void}) {
             }}/>
           </View>
         </View>:<Button text="+ Create a list" primary press={()=>show(true)}/>}
-      </>:form!==null?<RecipientForm initial={form} list={list} close={close}/>:<>
+      </>:form!==null?<RecipientForm initial={form} list={list} close={close}
+        picker={form===''?{cards,expanded,expand}:undefined}/>:<>
         <Text style={s.note}>{rows.filter(m=>m.done).length} of {rows.length} sent{list===birthdays?' · Renews after each birthday':''}</Text>
         {list!==birthdays&&<DefaultDate key={list} list={list}/>}
         <Button text="+ Add recipient"  primary press={()=>{close();setForm('');}}/>
@@ -600,6 +660,9 @@ const s=StyleSheet.create({
   row:{flexDirection:'row',alignItems:'center',gap:10},
   wrap:{flexDirection:'row',flexWrap:'wrap',gap:7},
   back:{width:44,height:44,alignItems:'center',justifyContent:'center'},
+  dropdown:{borderWidth:1,borderColor:'#DABDB0',borderRadius:10,backgroundColor:'#FFFCF8',overflow:'hidden'},
+  option:{minHeight:50,paddingHorizontal:12,paddingVertical:9},
+  group:{fontFamily:fonts.sans,fontSize:13,color:'#695449',paddingVertical:7,paddingHorizontal:12,backgroundColor:'#F3E4DE'},
   panel:{gap:10,padding:12,backgroundColor:'#F7EDE5',borderRadius:14},
   heading:{fontFamily:fonts.serif,fontSize:34,color:colors.ink},
   sub:{fontFamily:fonts.serif,fontSize:24,color:colors.ink},

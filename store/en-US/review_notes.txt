@@ -1,0 +1,11 @@
+Fold & Keep is for adults who save greeting cards and family artwork.
+
+To use the review account, tap “Already have an account? Sign in” on the first screen. Choose “Continue with Email,” then “Use password.” Enter the credentials in the review form and tap “Sign in.” No subscription is necessary for this account.
+
+To browse bundled examples before signing in, tap “Explore the sample collection” on the sign-in screen. Open a card from Memories and swipe to turn its pages. Demo scans prompt for an account at save time.
+
+To test scanning, sign in, tap the center plus button, choose Greeting card or Artwork, and use the camera or gallery. Adjust the crop and save. In Settings, enable child profiles. Add a child in Albums, then save a drawing with an artist and creation date. Select the child in Albums to see their timeline.
+
+The app tests two first-run flows. One offers account creation directly. The other shows the annual subscription before account creation. In the subscription flow, tap “Create account” on the first screen to go directly to the purchase screen. Select the annual plan or use “Use a promo” for the discounted annual plan. Both purchases use Apple’s in-app purchase system. Restore purchases is available here and in Settings.
+
+To test notifications, open Settings from Home and enable Card reminders. For account deletion, open Settings and choose Delete account. Confirmation permanently removes the account.

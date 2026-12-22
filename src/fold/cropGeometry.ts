@@ -77,3 +77,44 @@ export function sharedFold(first:Point[],second:Point[],top:boolean) {
   }))return;
   return [a,b].map(page=>page.map((_,i)=>page[order.indexOf(i)]));
 }
+
+// An outline follows the artwork, independently of the four perspective anchors.
+export function rotateOutline(points:Point[],turns:number) {
+  return points.map(({x,y})=>{
+    for(let n=0;n<turns%4;n++) [x,y]=[1-y,x];
+    return {x,y};
+  });
+}
+
+export function nearestEdge(points:Point[],tap:Point) {
+  let edge=0,best=Infinity;
+  points.forEach((a,i)=>{
+    const b=points[(i+1)%points.length],dx=b.x-a.x,dy=b.y-a.y;
+    const t=clamp(((tap.x-a.x)*dx+(tap.y-a.y)*dy)/(dx*dx+dy*dy));
+    const distance=Math.hypot(tap.x-a.x-t*dx,tap.y-a.y-t*dy);
+    if(distance<best){best=distance;edge=i;}
+  });
+  return edge;
+}
+
+const side=(a:Point,b:Point,c:Point)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+export function validOutline(points:Point[]) {
+  const count=points.length;
+  if(count<3)return false;
+  let area=0;
+  for(let i=0;i<count;i++){
+    const a=points[i],b=points[(i+1)%count],next=points[(i+2)%count];
+    if(!(a.x>=0&&a.x<=1&&a.y>=0&&a.y<=1)||Math.hypot(a.x-b.x,a.y-b.y)<.001)return false;
+    area+=a.x*b.y-b.x*a.y;
+    // Allow a new point on a straight edge, but never double back over it.
+    if(Math.abs(side(a,b,next))<1e-10&&(a.x-b.x)*(next.x-b.x)+(a.y-b.y)*(next.y-b.y)>0)return false;
+    for(let j=i+2;j<count;j++){
+      if(!i&&j===count-1)continue;
+      const c=points[j],d=points[(j+1)%count];
+      if(Math.max(a.x,b.x)<Math.min(c.x,d.x)||Math.max(c.x,d.x)<Math.min(a.x,b.x)||
+        Math.max(a.y,b.y)<Math.min(c.y,d.y)||Math.max(c.y,d.y)<Math.min(a.y,b.y))continue;
+      if(side(a,b,c)*side(a,b,d)<=0&&side(c,d,a)*side(c,d,b)<=0)return false;
+    }
+  }
+  return area>=.002;
+}

@@ -39,7 +39,7 @@ const origin=process.argv[2]||'http://127.0.0.1:8734/'
   if(await p.locator('#fkOnboarding').getAttribute('data-step')==='example')await ob('next')
   assert.equal(await p.evaluate(()=>cards.length),0)
   if(variant==='B'){await step('trial');await ob('trial')}
-  else await go('privacy')
+  else if(variant==='C')await go('privacy')
   await go('account');await step('ready')
   await ob('scan')
   if(variant==='C'){
@@ -54,7 +54,7 @@ const origin=process.argv[2]||'http://127.0.0.1:8734/'
   if(variant==='C'){
    await step('trial')
    assert(await p.locator('#fkOnboarding .obNote').evaluate(el=>el.getBoundingClientRect().bottom<=el.closest('.obPage').getBoundingClientRect().bottom+1))
-   assert.match(await p.innerText('.obPlan'),/29.99/)
+   assert.match(await p.innerText('.obPlan'),/19.99/)
    assert.equal(await p.evaluate(()=>cards.length),0)
    assert(await p.evaluate(()=>Onboarding.back()))
    assert.equal(await p.locator('[placeholder="Card title"]').inputValue(),'A keepsake')

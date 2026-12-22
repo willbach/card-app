@@ -167,6 +167,20 @@
         const y=22+Math.abs(50-x)*.47;
         return 'M'+(x-4)+' 62V'+y+'h8V62m-8 -7l8 -7M'+x+' '+(y-3)+'c-8 -3 -1 -9 0 -12c1 3 8 9 0 12Z';
       }).join('')],
+    ['rainbow','Crayon rainbow',
+      'M9 65A41 41 0 0 1 91 65M16 62A34 34 0 0 1 84 62M23 63A27 27 0 0 1 77 63M30 65A20 20 0 0 1 70 65'+
+      'M11 79C1 79 4 66 12 67C15 56 31 58 32 69C41 68 42 79 34 79ZM66 79C58 79 59 68 68 69C69 58 85 56 88 67C96 66 99 79 89 79Z'+star(50,59)+star(17,25,.75)+star(78,16,.8)],
+    ['pencil','Pencil',
+      'M17 66L67 16Q71 12 75 16L84 25Q88 29 84 33L34 83L10 90ZM17 66L25 68L32 75L34 83M25 68L65 28M32 75L72 35M58 25L75 42M63 20L80 37M14 80L20 86M40 89C61 74 75 96 89 78'+star(25,33)+star(75,61,.8)],
+    ['palette','Paint palette',
+      'M50 12C26 12 9 30 9 52C9 76 30 90 50 88C67 86 66 74 60 68C53 61 59 54 68 55C81 57 94 52 89 37C84 21 68 12 50 12Z'+
+      oval(25,48,5)+oval(37,32,5)+oval(56,27,5)+oval(74,38,5)+oval(32,66,5)+oval(48,70,6,8)],
+    ['crayons','Crayons',[ [20,32],[44,12],[68,24] ].map(([x,y])=>
+      'M'+x+' 85V'+(y+17)+'l6 -17h4l6 17V85ZM'+x+' '+(y+17)+'h16m-16 6h16M'+x+' 77h16m-16 -5h16'+oval(x+8,60,3,7)).join('')],
+    ['scissors','Craft scissors',
+      oval(28,74,13)+oval(72,74,13)+'M36 64L79 12Q82 30 56 57L64 64M44 57L36 68M64 68L21 12Q18 30 39 52M56 40L50 34'+oval(50,51,2.4)+star(82,48)+star(15,44,.7)],
+    ['easel','Studio easel',
+      'M18 22H82V69H18ZM12 69H88V75H12ZM45 22V12H55V22M27 75L21 89H30L36 75M64 75L70 89H79L73 75M25 61L42 40L57 57L65 48L76 61Z'+oval(64,35,6)+star(30,34,.7)],
   ].map(([id,name,path])=>({id,name,path}));
   const themes = [];
   function presets(category, items){
@@ -212,6 +226,21 @@
     ['Diwali','diya','violet'],
     ['Kwanzaa','kinara','red'],
   ]);
+  presets('Artwork',[
+    ['First drawings','rainbow','rose'],
+    ['School artwork','pencil','denim'],
+    ['Paintings','palette','teal'],
+    ['Preschool','crayons','ochre'],
+    ['Arts & crafts','scissors','violet'],
+    ['Little masterpieces','easel','plum'],
+  ]);
+  const starterAlbums = [
+    {name:'Christmas cards',motif:'tree',color:'forest'},
+    {name:'Birthday cards',motif:'cake',color:'rose'},
+    {name:'Wedding cards',motif:'rings',color:'violet'},
+    {name:'Family cards',motif:'house',color:'denim'},
+    ...themes.filter(t=>t.category==='Artwork'),
+  ];
   // Decorative plates for the first visit, in a 220 by 160 viewBox.
   const pink='#af5d66',cream='#fffaf0',sage='#617452',brass='#a67d3e';
   const illustration=(id,transform,stroke,fill='none',weight=1.6)=>
@@ -241,5 +270,5 @@
       ['M101 33Q101 29 104 30',cream,'none'],twinkles,
     ],
   };
-  return {motifs,colors,gold,themes,spots};
+  return {motifs,colors,gold,themes,starterAlbums,spots};
 });

@@ -1,17 +1,24 @@
-export type PersonEntry = { order: number; pinned: boolean; last: string; groups: Set<string> };
+export type PersonEntry = { order: number; pinned: boolean; first: string; last: string; groups: Set<string> };
+export type PeopleSnapshot = {groups:string[];rows:[string, Omit<PersonEntry,'groups'> & {groups:string[] }][]};
 type Directory = {
+  first(name:string):string;
+  display(name:string):string;
+  snapshot():PeopleSnapshot;
+  restore(rows:PeopleSnapshot):void;
+  changed(...names:string[]):void;
   sorts: string[];
   groups: string[];
   filter: string;
   sort: number;
   get(name: string): PersonEntry;
+  createGroup(raw:string):string|undefined;
   addGroup(name: string, raw: string): void;
   toggle(name: string, group: string): void;
-  list(names: string[]): string[];
+  list(names: string[], filter?: string): string[];
   canMove(a: string, b?: string): boolean;
   move(a: string, b?: string): void;
   key(name: string): string;
   surname(name: string): string;
 };
-declare const people: Directory & { demo: Directory };
+declare const people: Directory & { create(demo:boolean):Directory; demo: Directory };
 export = people;

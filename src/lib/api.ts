@@ -349,3 +349,7 @@ async function appendImage(form:FormData, uri:string) {
     form.append('image', {uri, name, type} as any);
   }
 }
+
+export function freeMembership(){
+  return apiFetch<{free:boolean;expiresAt:number|null}>('/api/promotions');
+}

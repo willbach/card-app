@@ -76,5 +76,16 @@ try{
   assert.deepEqual(await api('b',pic),other);
   assert.equal((await bucket.list()).objects.length,3);
   assert.equal(await db.prepare("SELECT object_key FROM scan_cleanup WHERE after_ms=0").first('object_key'),'elsewhere/private/other');
+  const path='/foldkeep-albums-v1';
+  const catalog=[['a','Mia'],['b','Leo']];
+  const snapshot={schema:1,completed:[],catalog,childAlbums:true,
+    albums:[['annual',{title:'Family cards',includeMe:true,
+      children:['a','b'],design:{motif:'tree',color:'forest'}},catalog]],
+    people:{groups:['Family','Friends','School'],rows:[['robin',{order:0,pinned:false,
+      first:'Jamie',last:'Baker',groups:['School']}]]}};
+  await api('a',path,'PUT',{version:0,imageIds:[],summary:{kind:'catalog',title:'Albums'},payload:{snapshot}});
+  await api('b',path,'GET',undefined,404);
+  assert.deepEqual((await api('a',path)).payload.snapshot,snapshot);
+  await api('a',path+'?version=1','DELETE');
   console.log('Private scans passed: local D1/R2, image retries, staged uploads, races, completion, isolation and cleanup.');
 } finally {await mf.dispose();}

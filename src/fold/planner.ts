@@ -25,6 +25,14 @@ export const christmas = (year: number) => 'Christmas ' + year;
 export const keyFor = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
 export const blank = (name = ''): Recipient => ({name, address:'', month:'', day:'', lead:14, notes:''});
 
+export function recipientChoices(names:string[],entries:Entry[],list:string){
+  const taken=new Set(entries.filter(e=>e.memberships.some(m=>m.list===list)).map(e=>keyFor(e.person.name)));
+  const people=names.filter(name=>!taken.has(keyFor(name))&&!['unknown','me'].includes(keyFor(name)));
+  const known=new Set(people.map(keyFor));
+  const others=entries.map(e=>e.person.name).filter(name=>!taken.has(keyFor(name))&&!known.has(keyFor(name)));
+  return {people,others};
+}
+
 // The prospective list counts too when adding an existing recipient elsewhere.
 export function sharedAddressChange(existing:Entry|undefined, list:string, proposed:string) {
   const before=existing?.person.address.trim();

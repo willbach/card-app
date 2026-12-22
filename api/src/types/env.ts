@@ -15,6 +15,8 @@ export interface Env {
   // Secrets
   CLERK_SECRET_KEY: string;
   EXPO_ACCESS_TOKEN?: string;
+  PROMO_KEY:string;
+  PROMO_LIMIT?:{limit:(options:{key:string})=>Promise<{success:boolean}>};
   ADMIN_EMAILS?: string;
   ADMIN_RECHECK_SECRET?: string;
 

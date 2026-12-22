@@ -11,8 +11,22 @@
   // Independent of card metadata. A person can occur in either role on many
   // cards and moving or pinning them must never rewrite any of those cards.
   function directory(demo) {
-  const entries = new Map();
+  const entries = new Map(), dirty = new Set();
   const state = {
+    first(name) { return state.get(name).first || name.trim().split(/\s+/)[0]; },
+    display(name) { return state.get(name).first ? state.first(name) + name.trim().replace(/^\S+/, '') : name; },
+    snapshot() {
+      return {groups:[...state.groups], rows:Array.from(entries, ([id, entry]) => [id, {...entry, groups: [...entry.groups]}])};
+    },
+    restore({groups, rows}) {
+      for (const group of groups) state.createGroup(group);
+      for (const [id, entry] of rows) {
+        if (entries.has(id) && dirty.has(id)) continue;
+        entries.set(id, {...entry, groups: new Set(entry.groups)});
+        for (const group of entry.groups) if (!state.groups.includes(group)) state.groups.push(group);
+      }
+    },
+    changed(...names) { names.forEach(name => dirty.add(key(name))); },
     sorts: ['First name', 'Last name', 'Manual'],
     groups: ['Family', 'Friends'],
     filter: '',
@@ -24,36 +38,40 @@
         // Starting preferences for the six sample correspondents.
         if (demo && ['mum','dad'].includes(id)) groups.add('Family');
         if (demo && ['anna','ella','james','sophie'].includes(id)) groups.add('Friends');
-        entries.set(id, { order: entries.size, pinned: false, last: '', groups });
+        entries.set(id, { order: entries.size, pinned: false, first: '', last: '', groups });
       }
       return entries.get(id);
     },
-    addGroup(name, raw) {
+    createGroup(raw) {
       const value = raw.trim().replace(/\s+/g, ' ');
       if (!value) return;
       const group = state.groups.find(g => key(g) === key(value)) || value;
       if (!state.groups.includes(group)) state.groups.push(group);
-      state.get(name).groups.add(group);
+      return group;
+    },
+    addGroup(name, raw) {
+      const group=state.createGroup(raw);
+      if(group) state.get(name).groups.add(group);
     },
     toggle(name, group) {
       const groups = state.get(name).groups;
       if (groups.has(group)) groups.delete(group);
       else groups.add(group);
     },
-    list(names) {
+    list(names, filter = state.filter) {
       const rows = new Map();
       for (const name of names) {
         const id = key(name);
-        if (!id || rows.has(id)) continue;
+        if (!id || id === 'unknown' || rows.has(id)) continue;
         const entry = state.get(name);
-        if (!state.filter || entry.groups.has(state.filter)) rows.set(id, name);
+        if (!filter || entry.groups.has(filter)) rows.set(id, name);
       }
       return Array.from(rows.values()).sort((a, b) => {
         const x = state.get(a), y = state.get(b);
         if (x.pinned !== y.pinned) return x.pinned ? -1 : 1;
         if (state.sort === 2) return x.order - y.order;
-        const byLast = state.sort === 1 && alphabet.compare(x.last.trim() || surname(a), y.last.trim() || surname(b));
-        return byLast || alphabet.compare(a, b) || x.order - y.order;
+        const byLast = state.sort === 1 && alphabet.compare(x.last.trim() || surname(state.display(a)), y.last.trim() || surname(state.display(b)));
+        return byLast || alphabet.compare(state.display(a), state.display(b)) || x.order - y.order;
       });
     },
     canMove(a, b) {
@@ -70,6 +88,7 @@
   return state;
   }
   const user = directory(false);
+  user.create = directory;
   user.demo = directory(true);
   return user;
 });

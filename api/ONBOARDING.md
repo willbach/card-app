@@ -1,9 +1,8 @@
 # Onboarding v1
 
 A new installation uses one random UUID to select A or B with equal probability.
-A includes the example card. B skips it and shows the simulated trial offer.
-This comparison measures the effect of the entire walkthrough. It cannot isolate
-the effect of the trial offer. The test chooser sends no events.
+Both variants include the example card. Only B shows the paywall.
+Sandbox installs use a separate random assignment and send no conversion events.
 
 An authorized admin can request `GET /api/me/admin/onboarding` with a Clerk
 session token. The report returns one row per version. It excludes personal IDs.

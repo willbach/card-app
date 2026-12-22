@@ -15,20 +15,24 @@ body{background:#fcf6ef;overflow:hidden}
 [hidden]{display:none!important}
 button{color:inherit;font:inherit;border:0;background:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;min-height:44px;min-width:44px;touch-action:manipulation;gap:.65em}
 svg{fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;width:1.55em;height:1.55em;flex:none}
-dialog{background:#fcf6ef;border:0;border-radius:20px;text-align:center;padding:16px;width:min(94vw,620px);color:var(--ink)}
-dialog::backdrop{background:#341e1ccb}
-dialog button{padding:0 12px;color:#903e48}
-#pages{display:flex;overflow:auto;scroll-snap-type:x mandatory}
-#pages img{width:100%;height:62dvh;object-fit:contain;flex:none;scroll-snap-align:center}
-#pages.zoom img{height:110dvh;width:175%}
 #fkOnboarding[data-step=albums] .obBooks{grid-template-columns:repeat(2,minmax(0,1fr));width:min(100%,40dvh);align-self:center}
-#fkOnboarding[data-step=albums] .obBook img{width:min(100%,13dvh);box-shadow:0 3px 6px #44241226}
+#fkOnboarding[data-step=trial] .obPage{gap:9px}
+#fkOnboarding .obPromo{width:min(360px,92vw);max-height:92dvh;overflow:auto;background:#fff9f3;color:var(--ink);border:0;border-radius:24px;padding:24px 22px 10px;text-align:center;box-shadow:0 12px 50px #381b1640}
+#fkOnboarding .obPromo::backdrop{background:#321c1880}
+#fkOnboarding .obPromo h2{font:600 34px/1.1 var(--serif);margin-bottom:10px}
+#fkOnboarding .obPromo label{font-size:15px;color:#664b40}
+#fkOnboarding .obPromo input{margin:16px 0 6px;font-size:23px;letter-spacing:.3em;text-indent:.3em;text-align:center;font-variant-numeric:tabular-nums}
+#fkOnboarding .obPromo .obMain{margin-top:12px}
+#fkOnboarding .obLegal{display:flex;justify-content:center;align-items:center;gap:14px;font-size:15px}
+#fkOnboarding .obLegal button{padding:0 3px}
+#fkOnboarding .obLegal+.obLegal{margin-top:-9px;font-size:14px}
+#fkOnboarding .artCover{display:grid;place-items:center;width:min(100%,13dvh);aspect-ratio:3/4;background:linear-gradient(90deg,#0002,transparent 4%,#fff2 6%,#0002 8%,transparent 10%),linear-gradient(140deg,#fff1,transparent 55%,#0001);box-shadow:0 3px 6px #44241226,inset 0 0 0 1px #0001;border-radius:3px 6px 6px 3px;container-type:inline-size}
+#fkOnboarding .artCover>span{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7cqw;height:86%;width:77%;margin-left:7%;border:1px solid #ffe4a0aa;outline:1px solid #ffe4a050;outline-offset:2px}
+#fkOnboarding .obBook .artCover svg{width:63%;height:auto;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+#fkOnboarding .artCover em{font:600 12cqw/1.05 var(--serif);text-align:center;max-width:96%;text-wrap:balance}
+#fkOnboarding .artCover em.long{font-size:10cqw}
 </style></head>
 <body>
-<dialog id="card" aria-label="Example birthday card">
-<div id="pages"></div>
-<button id="prev">Previous</button><button id="next">Next</button><button id="close">Done</button>
-</dialog>
 <script>
 const artFiles = /* IMAGES */;
 const setSources = root => root.querySelectorAll('img[src]').forEach(img=>{
@@ -36,28 +40,11 @@ const setSources = root => root.querySelectorAll('img[src]').forEach(img=>{
   if(src) img.src=src;
 });
 new MutationObserver(()=>setSources(document)).observe(document.body,{childList:true,subtree:true});
-const covers=['album1.jpg','album2.jpg','album3.jpg','album4.jpg'];
-window.starterCovers=()=>['Christmas','Birthdays','Our wedding','Family'].map((name,i)=>({
-  name,html:'<img src="'+covers[i]+'" alt=""><span>'+name+'</span>'
+const covers=/* COVERS */;
+window.starterCovers=()=>covers.map(({name,background,gold,path})=>({
+  name,html:'<span class="artCover" aria-hidden="true" style="background-color:'+background+';color:'+gold+'"><span>'+
+    '<svg viewBox="0 0 100 100"><path d="'+path+'"/></svg><em class="'+(name.length>14?'long':'')+'">'+name+'</em></span></span><span>'+name+'</span>'
 }));
-const sample=['sophie.jpg','birthday-left.jpg','note-sophie.jpg','birthday-back.jpg'];
-const card=document.getElementById('card'),pages=document.getElementById('pages');
-function example(done){
-  pages.className='';
-  pages.innerHTML=sample.map((name,i)=>'<img src="'+name+'" alt="Page '+(i+1)+'">').join('');
-  pages.onclick=()=>pages.classList.toggle('zoom');
-  const move=direction=>{
-    pages.className='';
-    pages.scrollBy({left:direction*pages.clientWidth,behavior:'smooth'});
-  };
-  document.getElementById('prev').onclick=()=>move(-1);
-  document.getElementById('next').onclick=()=>move(1);
-  document.getElementById('close').onclick=()=>card.close();
-  card.returnValue='';
-  card.onclose=()=>done(card.returnValue==='back');
-  card.showModal();
-  pages.scrollLeft=0;
-}
 </script>
 <script>/* TOUR */</script>
 <script>
@@ -66,15 +53,12 @@ function openAccount(action='account'){
   else window.parent.postMessage('foldkeep:'+action,'*');
 }
 window.foldKeepBack=()=>{
-  if(card.open)card.close('back');
-  else if(document.querySelector('#fkOnboarding .obTop [data-ob="back"]'))window.Onboarding.back();
+  if(document.querySelector('#fkOnboarding .obTop [data-ob="back"]'))window.Onboarding.back();
 };
-// Add only approved quotes here, with an optional author for each one.
-const reviews=[];
 window.Onboarding.start({
-  reviews, previewReviews:'__PREVIEW_REVIEWS__'==='yes',
+  storeMode:'__STORE_MODE__', reviews:/* REVIEWS */[],
   onStep:step=>window.ReactNativeWebView?.postMessage(step==='welcome'?'root':'nested'),
-  variant:'__VARIANT__', preview:example, skip:()=>openAccount('login'), openAccount
+  variant:'__VARIANT__', openSample:art=>openAccount(art?'sample:artwork':'sample'), skip:()=>openAccount('login'), openAccount
 });
 requestAnimationFrame(()=>{
   if(document.querySelector('#fkOnboarding[data-step=welcome]'))openAccount('shown');

@@ -63,3 +63,8 @@ bucket_name = "foldkeep-private-scans"
 # currently point to the same remote D1 database. Test locally, never remotely.
 [env.production.triggers]
 crons = ["* * * * *"]
+
+[[env.production.ratelimits]]
+name = "PROMO_LIMIT"
+namespace_id = "684955348"
+simple = { limit = 12, period = 60 }

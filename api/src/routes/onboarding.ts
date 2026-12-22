@@ -9,6 +9,16 @@ const app=new Hono<{Bindings:Env;Variables:Variables}>();
 const exposure=z.object({id:z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)}).strict();
 app.use('*',bodyLimit({maxSize:256}));
 
+app.get('/reviews',async c=>{
+  const {results}=await c.env.DB.prepare(`
+    SELECT quote, author FROM onboarding_reviews
+    WHERE approved_at IS NOT NULL
+    ORDER BY approved_at DESC, id DESC LIMIT 5
+  `).all();
+  c.header('Cache-Control','no-store');
+  return c.json({reviews:results.length>=3?results:[]});
+});
+
 app.post('/shown',async c=>{
   const parsed=exposure.safeParse(await c.req.json().catch(()=>null));
   if(!parsed.success)return c.body(null,400);

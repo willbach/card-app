@@ -8,15 +8,18 @@ import {accent} from './preferences';
 import directories from './people';
 
 type Photos=Map<string,string|null>;
-const Portraits=createContext<{photos:Photos;update:React.Dispatch<React.SetStateAction<Photos>>}|null>(null);
+const Portraits=createContext<{people:ReturnType<typeof directories.create>;peopleRevision:number;savePeople:(...names:string[])=>void;photos:Photos;update:React.Dispatch<React.SetStateAction<Photos>>}|null>(null);
 
 export function usePortraitCatalog(){return useContext(Portraits)!;}
 // The collection owns the thumbnails, separate from synced planner records.
 // Replacing or removing a photo drops the previous image. A null value also
 // clears the built-in photo for the sample contact without changing user data.
-export function PersonPhotoProvider({children}:{children:React.ReactNode}) {
+export function PersonPhotoProvider({children,demo=false}:{children:React.ReactNode;demo?:boolean}) {
+  const [people]=useState(()=>directories.create(demo));
+  const [peopleRevision,bump]=React.useReducer(n=>n+1,0);
+  const savePeople=(...names:string[])=>{people.changed(...names);bump();};
   const [photos,setPhotos]=useState<Photos>(()=>new Map());
-  return <Portraits.Provider value={{photos,update:setPhotos}}>
+  return <Portraits.Provider value={{photos,update:setPhotos,people,peopleRevision,savePeople}}>
     {children}
   </Portraits.Provider>;
 }
@@ -77,7 +80,7 @@ export function Avatar({name,demo,size=52,childId,initials,owner}:Props&{size?:n
     </View>;
 }
 
-export function PhotoEditor({name,demo,childId,summary,detail,pin,onBusy,owner}:Props&{summary?:string;detail?:string;pin?:React.ReactNode;onBusy?:(busy:boolean)=>void}) {
+export function PhotoEditor({name,demo,childId,initials,summary,detail,pin,onBusy,owner}:Props&{summary?:string;detail?:string;pin?:React.ReactNode;onBusy?:(busy:boolean)=>void}) {
   const portrait=usePortrait({name,demo,childId,owner});
   const mounted=React.useRef(true);
   React.useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false}},[]);
@@ -97,7 +100,7 @@ export function PhotoEditor({name,demo,childId,summary,detail,pin,onBusy,owner}:
   return <>
     <View style={{flexDirection:'row',alignItems:'center',gap:narrow?8:14}}>
       <Pressable disabled={busy} onPress={choose} accessibilityRole="button" accessibilityLabel={owner?'Choose my profile photo':'Choose a photo for '+name}>
-        <Avatar name={name} demo={demo} childId={childId} owner={owner} size={narrow?68:82}/>
+        <Avatar name={name} initials={initials} demo={demo} childId={childId} owner={owner} size={narrow?68:82}/>
         <View style={[s.badge,{backgroundColor:accent()}]}><Ionicons name="camera-outline" color="white" size={17}/></View>
       </Pressable>
       <View style={{flex:1}}>

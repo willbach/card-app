@@ -1,3 +1,7 @@
+import {openedMemory} from './releasePrompts';
+import {HintTarget,HintLayer} from './Hints';
+import {holdDemoScan} from './demoScan';
+import {byline,refreshArtists} from './artwork';
 import {EdgeBack} from './EdgeBack';
 import {CardPhoto,fittedPhoto} from './CardPhoto';
 import {DraftProvider,DraftShelf,CloudLibrary} from './Drafts';
@@ -19,12 +23,12 @@ import EditDetails from './EditDetails';
 import { AlbumNames, memberships } from './Organize';
 import {PersonPhotoProvider} from './PersonPhotos';
 import {CoverProvider} from './Covers';
-import {person,outstanding,thankRecord,type ThankRecord} from './senders';
+import {cardByline,outstanding,thankRecord,type ThankRecord} from './senders';
 
 import {useAdminTools,testRoute} from './AdminTools';
 
 type Route = { name: string; data?: Card | string };
-type Navigate = (name: string, data?: Card | string) => void;
+type Navigate = (name: string, data?: Card | string, gallery?:Card[]) => void;
 
 function Welcome({size,route}:{size:number;route:Navigate}) {
   const accent=color();
@@ -39,16 +43,16 @@ function Welcome({size,route}:{size:number;route:Navigate}) {
         </LinearGradient></Defs>
         <Rect width="100%" height="100%" fill="url(#tint)"/>
       </Svg>
-      <Text style={{fontFamily:fonts.italic,color:'#FFF6E7',fontSize:size*.067,lineHeight:size*.077,paddingLeft:'6%'}}>A lifetime of{'\n'}cards, always{'\n'}with you.</Text>
+      <Text style={{fontFamily:fonts.italic,color:'#FFF6E7',fontSize:size*.067,lineHeight:size*.077,paddingLeft:'6%'}}>A lifetime of{'\n'}memories, always{'\n'}with you.</Text>
     </View>
     <View style={{gap:6}}>
       <Text style={[s.heading,{fontSize:size*.084}]}>Welcome to Fold &amp; Keep</Text>
-      <Text style={[s.label,{fontSize:Math.max(15,size*.04),lineHeight:23,color:'#674d44'}]}>Start with a card you love. Photograph each side, then open it again whenever you like.</Text>
+      <Text style={[s.label,{fontSize:Math.max(15,size*.04),lineHeight:23,color:'#674d44'}]}>Photograph a card you love or a drawing you want to keep. Revisit it whenever you like.</Text>
     </View>
     <View style={{gap:10}}>
-      <Pressable style={[s.cta,{backgroundColor:accent}]} accessibilityLabel="Scan your first card" accessibilityRole="button" onPress={()=>route('scan')}>
-        <Ionicons name="scan-outline" size={22} color="white"/><Text style={[s.label,{fontSize:16,color:'white'}]}>Scan your first card</Text>
-      </Pressable>
+      <HintTarget screen="home" direct><Pressable style={[s.cta,{backgroundColor:accent}]} accessibilityLabel="Save your first memory" accessibilityRole="button" onPress={()=>route('scan')}>
+        <Ionicons name="scan-outline" size={22} color="white"/><Text style={[s.label,{fontSize:16,color:'white'}]}>Save your first memory</Text>
+      </Pressable></HintTarget>
       <Pressable style={[s.cta,{borderWidth:1,borderColor:accent}]} accessibilityLabel="Browse albums" accessibilityRole="button" onPress={()=>route('albums')}>
         <Ionicons name="albums-outline" size={21} color={accent}/><Text style={[s.label,{fontSize:16,color:accent}]}>Browse albums</Text>
       </Pressable>
@@ -63,8 +67,9 @@ function Home({ cards, route, shelf }: { cards: Card[]; route: Navigate; shelf?:
   const { width, height } = useWindowDimensions();
   const size = Math.min(width, 480);
   const demo = cards.some(c=>c.sampleGroup);
-  const recent = demo ? cards.filter(c=>['2','3','4'].includes(c.id)) : cards.slice(1,4);
+  const recent = demo ? cards.filter(c=>c.format==='top'||c.format==='folded').slice(0,3) : cards.slice(1,4);
   const featured = cards[0];
+  const featuredByline=featured&&(featured.format==='artwork'?byline(featured):cardByline(featured));
   const pending = cards.reduce((sum,c)=>sum+outstanding(c),0);
   const heroHeight = Math.min(size * 0.51, Math.max(height * 0.27, size * 0.4));
   const gap = Math.min(20, Math.max(12, height * .018));
@@ -81,7 +86,7 @@ function Home({ cards, route, shelf }: { cards: Card[]; route: Navigate; shelf?:
       <View style={s.row}>
         <Image source={images.mark} style={{width: size*.142, aspectRatio: .9}} />
         <Text style={[s.wordmark, {fontSize: size*.092}]}>Fold<Text style={s.amp}>&amp;</Text>Keep</Text>
-        {!!featured&&<Pressable accessibilityRole="button" accessibilityLabel="Search cards" style={s.tool} onPress={() => route('cards', 'search')}>
+        {!!featured&&<Pressable accessibilityRole="button" accessibilityLabel="Search memories" style={s.tool} onPress={() => route('cards', 'search')}>
           <Ionicons name="search-outline" size={24} color={colors.ink} />
         </Pressable>}
         <Pressable accessibilityRole="button" accessibilityLabel="Settings" style={s.tool} onPress={() => route('settings')}>
@@ -96,17 +101,17 @@ function Home({ cards, route, shelf }: { cards: Card[]; route: Navigate; shelf?:
       </View>
       <View style={[s.featured, {minHeight:heroHeight}]}>
           <Image source={images.linen} style={[StyleSheet.absoluteFill, { borderRadius:18, opacity:0.36 }]} />
-          <Pressable style={s.preview} accessibilityRole="button" accessibilityLabel={'Open card, ' + featured.title} onPress={() => route('viewer', featured)}>
+          <Pressable style={s.preview} accessibilityRole="button" accessibilityLabel={'Open memory, ' + featured.title} onPress={() => route('viewer', featured)}>
             <View style={[s.paper,{...fittedPhoto(featured.images[0],Math.min(size*.40,heroHeight*.95),heroHeight*.91),transform:[{rotate:'-8deg'}]}]}>
               <Image source={featured.images[0] as ImageSource} cachePolicy="none" contentFit="contain" style={s.fill} />
             </View>
           </Pressable>
           <View style={s.caption}>
             <Pressable accessibilityRole="button" onPress={() => route('viewer', featured)}>
-            <Text adjustsFontSizeToFit numberOfLines={2} minimumFontScale={.76} style={[s.heading, {fontSize:size*.067}]}>{featured.sent?'To':'From'} {person(featured)}</Text>
-            <Text numberOfLines={2} style={[s.byline,{fontSize:size*.05}]}>{featured.title}</Text>
+            <Text adjustsFontSizeToFit numberOfLines={2} minimumFontScale={.76} style={[s.heading, {fontSize:size*.067}]}>{featuredByline||featured.title}</Text>
+            {!!featuredByline&&<Text numberOfLines={2} style={[s.byline,{fontSize:size*.05}]}>{featured.title}</Text>}
             <View style={[s.open,{marginTop:heroHeight*.05}]}>
-              <Text style={[s.label,{fontSize:size*.041}]}>Open card</Text>
+              <Text style={[s.label,{fontSize:size*.041}]}>{featured.format==='artwork'?'View artwork':'Open card'}</Text>
               <Ionicons name="arrow-up-outline" size={18} color={colors.ink} style={{transform:[{rotate:'45deg'}]}} />
             </View>
             </Pressable>
@@ -136,17 +141,17 @@ function Home({ cards, route, shelf }: { cards: Card[]; route: Navigate; shelf?:
 }
 
 const tabs = [
-  ['home', 'Home', 'home-outline'], ['cards', 'Cards', 'copy-outline'],
-  ['scan','Scan a card','add'], ['albums', 'Albums', 'albums-outline'],
+  ['home', 'Home', 'home-outline'], ['cards', 'Memories', 'copy-outline'],
+  ['scan','Add a memory','add'], ['albums', 'Albums', 'albums-outline'],
   ['people','People','people-outline'],
 ] as const;
 
-function Tabs({ current, route }: { current: string; route: Navigate }) {
+function Tabs({ current, route, demo }: { current: string; route: Navigate; demo:boolean }) {
   const accent = color();
   return <View style={s.tabs}>{tabs.map(([name, label, icon]) => {
     const chosen = name === current;
     const tint = chosen ? accent : '#71615B';
-    return <Pressable key={name} accessibilityRole="tab" accessibilityState={{selected:chosen}}
+    const tab=<Pressable key={name} accessibilityRole="tab" accessibilityState={{selected:chosen}}
       accessibilityLabel={label} onPress={()=>route(name)} style={s.tab}>
       {name === 'scan' ? <View style={[s.add,{backgroundColor:accent}]}>
         <Ionicons name={icon} color="white" size={35} />
@@ -154,24 +159,29 @@ function Tabs({ current, route }: { current: string; route: Navigate }) {
         <Ionicons name={chosen && name==='home' ? 'home' : icon} color={tint} size={24} />
         <Text style={[s.label,{fontSize:12,color:tint}]}>{label}</Text>
       </>}
-    </Pressable>
+    </Pressable>;
+    return demo&&name==='scan'&&current==='home'
+      ? <HintTarget key={name} screen="home" style={{flex:1}}>{tab}</HintTarget>
+      : tab;
   })}</View>;
 }
 
 export default function FoldKeep({ start = "home",scope, session, sample }: { start?: "home"|"albums"|"settings"|"sending"; scope?:string; session?:string; sample?:"home"|"albums"|"cards"|"people" }) {
   usePreferences();
   const [loaded,error] = useFonts({...fontFiles,...Ionicons.font});
-  return <SafeAreaView style={s.safe}>
+  return <View style={s.safe}>
     {!loaded && !error ? <ActivityIndicator color={color()} style={{flex:1}} /> : sample ? <Collection demoTab={sample} exit={()=>router.canGoBack()?router.back():router.replace('/(auth)/sign-in')}/> :
       <Collection key={scope} scope={scope} session={session} start={start}/>}
-  </SafeAreaView>;
+  </View>;
 }
 
 // Keep personal state and providers mounted while exploring a separate demo.
-// A scan from the demo always starts in the personal collection.
+// Signed-out samples scan locally. Admin previews return to the signed-in scanner.
 function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:string;session?:string;start?:string;demoTab?:string;exit?:(scan:boolean)=>void}) {
   const admin=useAdminTools();
+  const guest=!!demoTab&&!admin;
   const [preview,setPreview]=useState('');
+  const [scanBackground,setScanBackground]=useState('');
   const [draftId,setDraftId]=useState<string>();
   const [toast,setToast]=useState('');
   useEffect(()=>{
@@ -183,6 +193,7 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
   const [cards, setCards] = useState<Card[]>(()=>demoTab?sampleCards():[]);
   const [albums,setAlbums] = useState<string[]>(()=>[...new Set(cards.flatMap(memberships))]);
   const [screen,setScreen] = useState<Route>({name:demoTab||start});
+  const [galleryIds,showGallery]=useState<string[]>();
   const [viewing,setViewing] = useState<Card | null>(null);
   const [scanId,setScanId] = useState<string|null>(null);
   const scanCard=cards.find(c=>c.id===scanId);
@@ -201,12 +212,12 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
     setEditing(null);
     setReturnViewer(false);
   };
-  const route: Navigate = (next, args) => {
+  const route: Navigate = (next, args, gallery) => {
     if(!admin&&testRoute(next))return;
     if(next!=='home')setToast('');
     if(next==='demo'){setPreview(name);return;}
     if(next==='scan'){
-      if(exit){exit(true);return;}
+      if(exit&&!guest){exit(true);return;}
       // Both the album action and the central + enter the same scanner.
       // Keep the origin independent of any later membership edits.
       const album = name==='albums' && typeof data==='string' ? data : undefined;
@@ -217,7 +228,9 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
     if (next==='scans'&&typeof args==='object') {
       setScanId(args.id);
     } else if (next==='viewer' && typeof args==='object') {
+      if(!demoTab)openedMemory();
       setReturnViewer(false);
+      showGallery(gallery?.filter(c=>c.format==='artwork').map(c=>c.id));
       setViewing(args);
     } else if (next==='details' && typeof args==='object' && name!=='draft') {
       setEditing(args);
@@ -236,7 +249,14 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
       const record=thankRecord(c);
       if(JSON.stringify(record)!==JSON.stringify(thankRecord(previous)))editThanks(old=>new Map(old).set(c.id,record));
     }
-    setAlbums(old=>[...new Set([...old,...memberships(c)])]);
+    // Sample albums are derived from their contents. Drop the example's empty
+    // placeholder when its last drawing moves, keeping user-created albums.
+    setAlbums(old=>{
+      const template=previous?.sampleGroup;
+      const keep=demoTab&&template&&!cards.some(other=>other.id!==c.id&&memberships(other).includes(template))
+        ?old.filter(id=>id!==template):old;
+      return [...new Set([...keep,...memberships(c)])];
+    });
     setCards(old => old.some(item=>item.id===c.id)
       ? old.map(item => item.id === c.id ? c : item)
       : [c,...old]);
@@ -245,12 +265,15 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
   const showEditor=!!editing&&!showViewer&&!scanCard;
   const showBase=!showViewer&&!editing&&!scanCard;
   const active = name==='people'||name==='cards'||name==='albums'?name:'home';
-  return <DraftProvider scope={demoTab?'preview':scope}><PersonPhotoProvider><PlannerProvider scope={scope} demo={!!demoTab}><CoverProvider renamed={(id,name)=>setCards(old=>old.map(card=>
-        !card.sent&&card.recipientChildId===id?{...card,recipient:name}:card))} add={name=>setAlbums(old=>old.includes(name)?old:[...old,name])}>
+  return <DraftProvider scope={demoTab?'preview':scope}><PersonPhotoProvider demo={!!demoTab}><PlannerProvider scope={scope} demo={!!demoTab}><CoverProvider renamed={(id,name)=>setCards(old=>old.map(card=>
+        card.format==='artwork'?refreshArtists(card,key=>key===id?name:undefined):!card.sent&&card.recipientChildId===id?{...card,recipient:name}:card))} add={name=>setAlbums(old=>old.includes(name)?old:[...old,name])}>
       <CloudLibrary session={session} setCards={setCards} thankEdits={thankEdits}/>
       <AlbumNames.Provider value={albums}>
       {admin&&preview?<Collection demoTab={preview} exit={scan=>{setPreview('');if(scan)setScreen({name:'scan'});}}/>:<>
-      {exit&&<Pressable style={[s.banner,s.row,{justifyContent:'center',gap:20,minHeight:44}]}
+      <HintLayer scope={demoTab?'demo':scope} startScan={()=>route('scan')}
+        screen={scanCard?'':showViewer?'viewer':showEditor?'details':name}>
+      <SafeAreaView style={[s.safe,!!scanBackground&&{backgroundColor:scanBackground}]}>
+      {exit&&name!=='scan'&&<Pressable style={[s.banner,s.row,{justifyContent:'center',gap:20,minHeight:44}]}
         accessibilityRole="button" accessibilityLabel="Exit demo" onPress={()=>exit(false)}>
         <Text style={s.label}>Demo collection</Text><Text style={[s.label,{color:color()}]}>Exit demo ×</Text>
       </Pressable>}
@@ -260,8 +283,11 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
         <View style={{flex:1}}>
           {name==='home' ? <Home cards={cards} route={route} shelf={!demoTab&&<DraftShelf
             resume={(id,album)=>{setDraftId(id);setScreen({name:'scan',data:album});}}/>}/> :
-            name==='sending' ? <Sending back={()=>route('home')}/> :
-            name==='scan' ? <Scanner resumeId={draftId} saveExit={cloud=>{
+            name==='sending' ? <Sending cards={cards} back={()=>route('home')}/> :
+            name==='scan' ? <Scanner setBackground={setScanBackground} resumeId={draftId} guestSave={guest&&exit?scan=>{
+                holdDemoScan(scan);
+                exit(true);
+              }:undefined} saveExit={cloud=>{
                 route('home');
                 setToast(cloud?'Scan progress saved':'Scan progress saved for this session only');
               }} cards={cards} route={route} initialAlbum={typeof data==='string'&&data!=='Other'?data:undefined}
@@ -271,12 +297,15 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
         {!!toast&&name==='home'&&<View pointerEvents="none" style={{position:'absolute',bottom:86,alignSelf:'center',backgroundColor:'#432F27',borderRadius:24,maxWidth:'92%',paddingHorizontal:20,paddingVertical:12}}>
           <Text accessibilityLiveRegion="polite" style={[s.label,{color:'white',textAlign:'center'}]}>{toast}</Text>
         </View>}
-        {name!=='scan' && <Tabs current={active} route={route}/>}
+        {name!=='scan' && <Tabs current={active} route={route} demo={!!demoTab}/>}
       </EdgeBack>
       {editing && <EdgeBack enabled={showEditor} style={[s.container,!showEditor&&{display:'none'}]}>
         <Sections name="details" data={editing} cards={cards} route={route} update={update} />
       </EdgeBack>}
       {showViewer && <Viewer key={viewedCard.id+':'+viewedCard.images.length} card={viewedCard}
+        gallery={!editing&&name!=='details'&&viewedCard.format==='artwork'?
+          (galleryIds?.map(id=>cards.find(c=>c.id===id)).filter((c):c is Card=>!!c)??cards.filter(c=>c.format==='artwork')):undefined}
+        changeArtwork={setViewing}
         suspended={!!scanCard}
         onScans={()=>setScanId(viewedCard.id)}
         onEdit={()=>{
@@ -286,8 +315,10 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
         }}
         onClose={()=>setViewing(null)} />}
       {scanCard&&<EdgeBack style={[s.container,{maxWidth:960}]}>
-        <Scanner cards={cards} route={route} existing={scanCard} onClose={()=>setScanId(null)} onSave={update}/>
+        <Scanner setBackground={setScanBackground} cards={cards} route={route} existing={scanCard} onClose={()=>setScanId(null)} onSave={update}/>
       </EdgeBack>}
+      </SafeAreaView>
+      </HintLayer>
       </>}
       </AlbumNames.Provider></CoverProvider></PlannerProvider></PersonPhotoProvider></DraftProvider>;
 }

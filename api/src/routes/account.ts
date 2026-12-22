@@ -33,7 +33,7 @@ export async function eraseAccounts(env:Env,now=Date.now()){
       await db.batch([
         db.prepare('INSERT OR IGNORE INTO scan_cleanup SELECT manifest,0 FROM scan_drafts WHERE owner=? AND manifest IS NOT NULL').bind(owner),
         db.prepare('DELETE FROM scan_drafts WHERE owner=?').bind(owner),
-        ...['cards','albums','events','tags','onboarding_v1','reminder_devices','reminder_plans'].map(table=>
+        ...['cards','albums','events','tags','promotion_redemptions','onboarding_v1','reminder_devices','reminder_plans'].map(table=>
           db.prepare('DELETE FROM '+table+' WHERE user_id=?').bind(id)),
         // Retain the block while previously issued session tokens expire.
         db.prepare('DELETE FROM account_deletion WHERE user_id=? AND requested_at<=?').bind(id,now-300000)

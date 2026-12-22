@@ -25,30 +25,63 @@
 
   // Map destination pixels into the original image, without interpolating
   // separately along the two sides. The rational denominator preserves lines.
-  function rectify(data,w,h,points,maxEdge=2200){
+  function rectify(data,w,h,points,maxEdge=2200,outline){
     check(data,w,h);
     if(!valid(points)||!Number.isFinite(maxEdge)||maxEdge<2)throw new RangeError('Invalid crop');
     const [a,b,c,d]=points.map(p=>({x:p.x*(w-1),y:p.y*(h-1)}));
     const dist=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y);
     // Mean opposite lengths estimate aspect when no camera calibration exists.
     const sx=(dist(a,b)+dist(c,d))*.5+1,sy=(dist(a,d)+dist(b,c))*.5+1;
-    const k=Math.min(1,maxEdge/Math.max(sx,sy)),width=Math.max(2,Math.round(sx*k)),height=Math.max(2,Math.round(sy*k));
-    const out=new Uint8ClampedArray(width*height*4);
     const ux=b.x-c.x,uy=b.y-c.y,vx=d.x-c.x,vy=d.y-c.y;
     const rx=a.x-b.x+c.x-d.x,ry=a.y-b.y+c.y-d.y,den=ux*vy-uy*vx;
     const g=(rx*vy-ry*vx)/den,j=(ux*ry-uy*rx)/den;
-    const ix=(b.x*(1+g)-a.x)/(width-1),iy=(b.y*(1+g)-a.y)/(width-1),iz=g/(width-1);
+    const ax=b.x*(1+g)-a.x,ay=b.y*(1+g)-a.y,bx=d.x*(1+j)-a.x,by=d.y*(1+j)-a.y;
+    // Invert the same perspective mapping for each outline point. The outline
+    // can extend beyond the detected sheet. Fit the output to its own bounds.
+    let left=0,top=0,right=1,bottom=1,polygon;
+    if(outline){
+      if(outline.length<3)throw new RangeError('Incomplete outline');
+      polygon=outline.map(point=>{
+        const x=point.x*(w-1),y=point.y*(h-1);
+        const u=ax-x*g,v=bx-x*j,r=ay-y*g,s=by-y*j,det=u*s-r*v;
+        const px=((x-a.x)*s-(y-a.y)*v)/det,py=(u*(y-a.y)-r*(x-a.x))/det;
+        if(!Number.isFinite(px+py)||1+g*px+j*py<=0)throw new RangeError('Invalid outline');
+        return {x:px,y:py};
+      });
+      const xs=polygon.map(p=>p.x),ys=polygon.map(p=>p.y);
+      left=Math.min(...xs);right=Math.max(...xs);top=Math.min(...ys);bottom=Math.max(...ys);
+    }
+    const sw=(sx-1)*(right-left)+1,sh=(sy-1)*(bottom-top)+1;
+    const k=Math.min(1,maxEdge/Math.max(sw,sh)),width=Math.max(2,Math.round(sw*k)),height=Math.max(2,Math.round(sh*k));
+    const out=new Uint8ClampedArray(width*height*4);
+    if(polygon)out.fill(255);
+    const step=(right-left)/(width-1),ix=ax*step,iy=ay*step,iz=g*step;
     const stride=w*4;
-    let offset=0;
     for(let row=0;row<height;row++){
-      const t=row/(height-1);
-      let px=a.x+(d.x*(1+j)-a.x)*t,py=a.y+(d.y*(1+j)-a.y)*t,pz=1+j*t;
-      for(let col=0;col<width;col++,px+=ix,py+=iy,pz+=iz){
-        const x=px/pz,y=py/pz;
-        const x0=Math.min(w-2,x|0),y0=Math.min(h-2,y|0);
-        const f=x-x0,v=y-y0,u=1-v,ll=f*u,lr=f*v,ul=u-ll,ur=v-lr;
-        const p=y0*stride+x0*4,q=p+stride;
-        for(let l=0;l<4;l++)out[offset++]=data[p+l]*ul+data[p+4+l]*ll+data[q+l]*ur+data[q+4+l]*lr;
+      const t=top+(bottom-top)*row/(height-1);
+      // Scanline spans preserve concave cutouts and leave white JPEG margins.
+      const spans=[];
+      if(polygon){
+        const line=clamp(t,top+1e-9,bottom-1e-9);
+        for(let i=0;i<polygon.length;i++){
+          const p=polygon[i],q=polygon[(i+1)%polygon.length];
+          if((p.y>line)!==(q.y>line))
+            spans.push((p.x+(line-p.y)/(q.y-p.y)*(q.x-p.x)-left)/step);
+        }
+        spans.sort((a,b)=>a-b);
+      }else spans.push(0,width-1);
+      for(let n=0;n<spans.length;n+=2){
+        const start=Math.max(0,Math.ceil(spans[n]-1e-5)),end=Math.min(width-1,Math.floor(spans[n+1]+1e-5));
+        const u=left+start*step;
+        let px=a.x+ax*u+bx*t,py=a.y+ay*u+by*t,pz=1+g*u+j*t;
+        let offset=(row*width+start)*4;
+        for(let col=start;col<=end;col++,px+=ix,py+=iy,pz+=iz){
+          const x=clamp(px/pz,0,w-1),y=clamp(py/pz,0,h-1);
+          const x0=Math.min(w-2,x|0),y0=Math.min(h-2,y|0);
+          const f=x-x0,v=y-y0,u=1-v,ll=f*u,lr=f*v,ul=u-ll,ur=v-lr;
+          const p=y0*stride+x0*4,q=p+stride;
+          for(let l=0;l<4;l++)out[offset++]=data[p+l]*ul+data[p+4+l]*ll+data[q+l]*ur+data[q+4+l]*lr;
+        }
       }
     }
     return {data:out,width,height};

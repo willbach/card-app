@@ -1,25 +1,29 @@
+import {HintTarget} from './Hints';
+import {byline,ageAt,childMemories} from './artwork';
 import {confirmBack} from './confirmBack';
 import {useEdgeBack} from './EdgeBack';
 import {useAdminTools,testRoute} from './AdminTools';
 import {useAuthContext} from '../context/AuthContext';
-import {deleteAccount} from '../lib/api';
+import {store} from './promotions';
+import {tracking} from '../lib/tourTracking';
+import {deleteAccount,freeMembership} from '../lib/api';
 import {CardPhoto} from './CardPhoto';
 import ThankTracker,{NoteMode,NoteProgress,SentCheck} from './ThankTracker';
 import {activeNotes,individual,editNote,outstanding} from './senders';
 import {useBook} from './Drafts';
 import {accent,preferences,updatePreferences,usePreferences} from './preferences';
 import React, { useState } from 'react';
-import { Image } from 'expo-image';
+import { Image, type ImageSource } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  Alert, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch,
+  Alert, KeyboardAvoidingView, Modal, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch,
   Text, TextInput, View, useWindowDimensions, type ImageSourcePropType,
 } from 'react-native';
 import { Card, images, colors, fonts } from './shared';
-import { correspondents, distinctNames, greeting, normalizeSenders, person, senderNames, updatedDraft } from './senders';
+import { correspondents, peopleNames, greeting, normalizeSenders, person, cardByline, senderNames, updatedDraft } from './senders';
 import {ReminderSettings} from './Sending';
 import EditDetails from './EditDetails';
-import directories from './people';
+import {usePortraitCatalog} from './PersonPhotos';
 import {Avatar, PhotoEditor, OwnerPhotoEditor} from './PersonPhotos';
 import { spots } from './coverArt';
 import Svg, {Path} from 'react-native-svg';
@@ -30,11 +34,11 @@ type Props = {
   name: string;
   data?: any;
   cards: Card[];
-  route: (name: string, data?: any) => void;
+  route: (name: string, data?: any,gallery?:Card[]) => void;
   update: (card: Card) => void;
 };
 type Icon = React.ComponentProps<typeof Ionicons>['name'];
-const who = (c: Card) => (c.sent ? 'To ' : 'From ') + person(c);
+const who = (c: Card) => c.format==='artwork'?byline(c):cardByline(c);
 const date = (c: Card) => c.date.length===4 ? c.date : new Date(c.date + 'T12:00:00').toLocaleDateString('en-GB', {
   day: 'numeric', month: 'short', year: 'numeric',
 });
@@ -56,9 +60,10 @@ function Action({ label, press, secondary = false }: { label: string; press: () 
 }
 
 function Favorite({ card, update }: { card: Card; update: Props['update'] }) {
+  const book=useBook();
   return <Tool icon={card.favorite ? 'heart' : 'heart-outline'} color={accent()}
     label={(card.favorite ? 'Unfavorite ' : 'Favorite ') + card.title}
-    press={() => update({ ...card, favorite: !card.favorite })} />;
+    press={()=>{const next={...card,favorite:!card.favorite};book.updateSaved(next);update(next);}} />;
 }
 
 function Bar({ title, back, right }: { title: string; back: () => void; right?: React.ReactNode }) {
@@ -93,11 +98,15 @@ function Segments({ options, value, set }: { options: string[]; value: number; s
 
 function Grid({ cards, route, update }: Pick<Props, 'cards' | 'route' | 'update'>) {
   return <View style={s.wrap}>{cards.map(c =>
-    <View key={c.id} style={s.tile}>
-      <Pressable accessibilityRole="button" accessibilityLabel={'Open ' + c.title + ', ' + who(c)} onPress={() => route('viewer', c)}>
-        <View style={s.shadow}><CardPhoto photo={c.images[0]}/></View>
-        <Text numberOfLines={2} style={[s.text, { marginTop: 6, fontSize: 13 }]}>{who(c)}</Text>
-        <Text numberOfLines={1} style={[s.italic, { fontSize: 15 }]}>{date(c)}</Text>
+    <View key={c.id} style={s.memoryTile}>
+      <Pressable style={s.memoryBody} accessibilityRole="button" accessibilityLabel={['Open '+c.title,who(c)].filter(Boolean).join(', ')} onPress={() => route('viewer', c,cards)}>
+        <View style={[s.shadow,s.memoryFrame]}>
+          <Image source={c.images[0] as ImageSource} cachePolicy="none" contentFit="contain"
+            contentPosition="bottom center" style={StyleSheet.absoluteFill}/>
+        </View>
+        <Text numberOfLines={2} style={[s.text, { marginTop: 6, fontSize: 13 }]}>{c.format==='artwork'?c.title:who(c)||c.title}</Text>
+        {c.format==='artwork'&&!!c.artist&&<Text numberOfLines={1} style={s.small}>{byline(c)}</Text>}
+        <Text numberOfLines={1} style={[s.italic, s.memoryDate]}>{date(c)}</Text>
       </Pressable>
       <EditDetails card={c} compact press={()=>route('details',c)}/>
       <View style={{ position: 'absolute', right: -9, bottom: 0 }}>
@@ -111,7 +120,7 @@ function FirstVisit({route, directory=false}: { route: Props['route']; directory
   const compact=height<700;
   const size=Math.min(290,width*.7,height*(compact?.24:.31));
   return <>
-    <Brand title={directory?'People':'Your cards'} route={route} />
+    <Brand title={directory?'People':'Your memories'} route={route} />
     <View style={{paddingTop:height*(compact?.02:.08)}}>
       <View style={{alignSelf:'center',marginBottom:height*(compact?.014:.03)}}>
         <Svg width={size} height={size*160/220} viewBox="0 0 220 160" aria-hidden={true}>
@@ -120,16 +129,18 @@ function FirstVisit({route, directory=false}: { route: Props['route']; directory
               strokeWidth={weight??1.5} strokeLinecap="round" strokeLinejoin="round"/>)}
         </Svg>
       </View>
-      <Text style={[s.sub,s.center,{fontSize:compact?23:28}]}>{directory?'The people behind the cards':'Start with a card you love'}</Text>
+      <Text style={[s.sub,s.center,{fontSize:compact?23:28}]}>{directory?'The people behind the cards':'Keep a little memory'}</Text>
       <Text style={[s.text,s.center,{fontSize:compact?15:16,color:'#674d44',lineHeight:compact?21:24,
         marginTop:compact?8:12,marginBottom:compact?7:19,maxWidth:320,alignSelf:'center'}]}>
         {directory?'Add a sender when you scan a card. You’ll find all their cards together here.':
-          'Scan the front, the handwritten message and the back. You can open it again whenever you like.'}
+          'Save the words in a card or the colors of a favorite drawing.'}
       </Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Scan your first card" onPress={()=>route('scan')}
+      <HintTarget screen={directory?'people':'cards'} message={directory?
+        'Add a sender when you save a card. Their name and cards will appear here.':
+        'Save a card or drawing to start your collection. You can search and filter it here.'}><Pressable accessibilityRole="button" accessibilityLabel="Save your first memory" onPress={()=>route('scan')}
         style={[s.button,s.line,{backgroundColor:accent()}]}>
-        <Glyph icon="camera-outline" color="white"/><Text style={[s.text,{color:'white'}]}>Scan your first card</Text>
-      </Pressable>
+        <Glyph icon="camera-outline" color="white"/><Text style={[s.text,{color:'white'}]}>Save your first memory</Text>
+      </Pressable></HintTarget>
       {directory&&<Pressable accessibilityRole="button" accessibilityLabel="Sending lists" onPress={()=>route('sending')}
         style={[s.button,s.line,s.secondary,{borderColor:accent()}]}>
         <Glyph icon="paper-plane-outline" color={accent()}/><Text style={[s.text,{color:accent()}]}>Sending lists</Text>
@@ -141,39 +152,79 @@ function FirstVisit({route, directory=false}: { route: Props['route']; directory
 function Gallery({ data, cards, route, update }: Props) {
   const {label}=useAlbums();
   const [filter, setFilter] = useState(data === 'sent' ? 1 : 0);
+  const [direction,setDirection]=useState(data==='sent'?2:0);
   const [query, search] = useState('');
   useEdgeBack(()=>query?search(''):route('home'));
   if(!cards.length)return <FirstVisit route={route}/>;
-  const hits = cards.filter(c => (filter === 2 ? c.favorite : c.sent === (filter === 1)) &&
-    [...senderNames(c),person(c),c.recipient,c.title,...memberships(c).map(label),c.date,c.gift,c.occasion,c.event,c.relationship,...(c.tags??[]),c.memory,(!memberships(c).length?'Other':'')].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  const hits = cards.filter(c => (filter===0||filter===1&&c.format!=='artwork'&&(!direction||c.sent===(direction===2))||
+      filter===2&&c.format==='artwork'||filter===3&&c.favorite) &&
+    [...(c.format==='artwork'?[c.artist,c.medium]:senderNames(c)),person(c),c.recipient,c.title,...memberships(c).map(label),c.date,c.gift,c.occasion,c.event,c.relationship,...(c.tags??[]),c.memory,(!memberships(c).length?'Other':'')].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   return <>
-    <Brand title="Cards" route={route} />
-    <View style={[s.line, s.input, { borderRadius: 28, paddingVertical: 0 }]}>
+    <Brand title="Memories" route={route} />
+    <HintTarget screen="cards"><View style={[s.line, s.input, { borderRadius: 28, paddingVertical: 0 }]}>
       <Glyph icon="search-outline" color={accent()} />
       <TextInput autoFocus={data === 'search'} value={query} onChangeText={search} style={[s.text, s.fill, { minHeight: 44 }]}
-        accessibilityLabel="Search cards" placeholder="Search your cards" placeholderTextColor="#806f67" returnKeyType="search" />
+        accessibilityLabel="Search memories" placeholder="Search memories" placeholderTextColor="#806f67" returnKeyType="search" />
       {!!query && <Tool press={() => search('')} icon="close-circle-outline" label="Clear search" />}
     </View>
-    <Segments options={['Received', 'Sent', 'Favorites']} value={filter} set={setFilter} />
+    <Segments options={['All','Cards','Artwork','Favorites']} value={filter} set={setFilter} /></HintTarget>
+    {filter===1&&<Segments options={['All cards','Received','Sent']} value={direction} set={setDirection}/>}
     <Grid cards={hits} route={route} update={update} />
-    {!hits.length && <><Text style={[s.center, s.sub]}>No matching cards</Text>
-      <Action label="Show received cards" secondary press={() => { search(''); setFilter(0); }} /></>}
+    {!hits.length && <><Text style={[s.center, s.sub]}>No matching memories</Text>
+      <Action label="Show all memories" secondary press={() => { search(''); setFilter(0); }} /></>}
   </>;
+}
+
+function ChildCollection({id,cards,route,update,children}:React.PropsWithChildren<{id:string}&Pick<Props,'cards'|'route'|'update'>>){
+  const {birthdays,childName}=useAlbums();
+  const [mode,select]=useState(0);
+  // All shows album covers. The other tabs follow the child across albums.
+  const items=mode===0?[]:childMemories(cards,id);
+  const drawings=items.filter(c=>c.format==='artwork');
+  const list=mode===1?items.filter(c=>c.format!=='artwork'):drawings;
+  const birthday=birthdays.get(id);
+  const [group,change]=useState(0);
+  return <View style={{marginVertical:14}}>
+    <Segments options={['All','Cards','Artwork','Timeline']} value={mode} set={select}/>
+    {mode===0?children:mode===3?<>
+      <Text style={s.sub}>{childName(id)}’s timeline</Text>
+      <Text style={s.small}>Artwork from newest to oldest.</Text>
+      <Segments options={['By year','By age']} value={group} set={change}/>
+      {group===1&&!birthday&&<Text style={s.small}>Add a birthday in Edit child to see ages.</Text>}
+      {drawings.map((item,i)=>{
+        const age=ageAt(birthday,item.date);
+        const heading=group&&age?age:item.date.slice(0,4);
+        return <View key={item.id}>
+          {(!i||(group&&ageAt(birthday,drawings[i-1].date)||drawings[i-1].date.slice(0,4))!==heading)?<Text style={s.group}>{heading}</Text>:null}
+          <Pressable accessibilityRole="button" onPress={()=>route('viewer',item,drawings)}
+            style={{padding:14,backgroundColor:'#fffdf8',marginVertical:10,borderRadius:12,gap:6}}>
+            <CardPhoto photo={item.images[0]} width={270} height={254}/>
+            <Text style={s.sub}>{item.title}</Text>
+            <Text style={s.small}>{[date(item),age,item.medium].filter(Boolean).join(' · ')}</Text>
+            {!!item.memory&&<Text style={s.text}>{item.memory}</Text>}
+          </Pressable>
+        </View>;
+      })}
+    </>:<Grid cards={list} route={route} update={update}/>}
+    {mode!==0&&!list.length&&<Text style={s.small}>{mode===1?
+      'Choose '+childName(id)+' as the recipient of a card to see it here.':
+      'Choose '+childName(id)+' as the artist on a drawing to see it here.'}</Text>}
+  </View>;
 }
 
 const byAlbumTitle=new Intl.Collator(undefined,{sensitivity:'base',numeric:true});
 
 function Albums({ data, cards, route, update }: Props) {
   const admin=useAdminTools();
-  const [creating,show]=useState<boolean|typeof inspiration[number]>(false);
+  const [creating,show]=useState<boolean|'artwork'|typeof inspiration[number]>(false);
   const [showChildren,choose]=useState(false);
-  const {filter,childrenFor,label,childName,children,title}=useAlbums();
+  const {filter,childrenFor,includesMe,label,childName,children,title,childAlbums}=useAlbums();
   const groupsFor=(card:Card)=>{
     const groups=memberships(card);
     return groups.length?groups:['Other'];
   };
   const names=new Set([...React.useContext(AlbumNames),...cards.flatMap(groupsFor)]);
-  const visible=Array.from(names).filter(id=>matchesFilter(filter,childrenFor(id)));
+  const visible=Array.from(names).filter(id=>matchesFilter(filter,childrenFor(id),includesMe(id)));
   if(filter===null){
     // Ownerless albums rank -1. A shared album stays in one group, independent
     // of the order in which the user selected its owners.
@@ -185,9 +236,9 @@ function Albums({ data, cards, route, update }: Props) {
   const createLabel=filter?.length===1?'New album for '+childName(filter[0]):filter?.length?'New shared album':first?'Create your first album':'New album';
   const close=()=>{show(false);choose(false);};
   const picker=creating&&<CoverEditor names={names} initialName={data} preselected={filter??undefined}
-    showChildren={showChildren} suggestion={typeof creating==='object'?creating:undefined} close={close}
+    artwork={creating==='artwork'} showChildren={showChildren} suggestion={typeof creating==='object'?creating:undefined} close={close}
     finish={id=>{close();if(!data)route('albums',id);}}/>;
-  const count=(n:number)=>n+' card'+(n===1?'':'s');
+  const count=(n:number)=>n+(n===1?' memory':' memories');
   if(data&&names.has(data)){
     const list=cards.filter(c=>groupsFor(c).includes(data));
     return <>
@@ -204,41 +255,46 @@ function Albums({ data, cards, route, update }: Props) {
           </Pressable>
         </View>
       </View>
-      {data!=='Other'&&<Pressable accessibilityRole="button" accessibilityLabel="Edit children"
+      {childAlbums&&data!=='Other'&&<Pressable accessibilityRole="button" accessibilityLabel="Edit children"
         style={[s.button,s.line,s.secondary,{borderColor:accent(),paddingHorizontal:10}]} onPress={()=>{choose(true);show(true);}}>
-        <Glyph icon="people-outline" color={accent()}/><Text style={[s.text,{color:accent(),flexShrink:1}]}>{childrenFor(data).length?'Children · '+childrenFor(data).map(childName).join(' & '):'My albums · Choose children'}</Text>
+        <Glyph icon="people-outline" color={accent()}/><Text style={[s.text,{color:accent(),flexShrink:1}]}>{childrenFor(data).length?[...(includesMe(data)?['My albums']:[]),...childrenFor(data).map(childName)].join(' · '):'My albums · Choose children'}</Text>
         <Glyph icon="create-outline" size={18} color={accent()}/>
       </Pressable>}
-      {data==='Other'&&<Text style={[s.small,{marginBottom:15}]}>Tap Edit to file a card in one or more albums.</Text>}
-      {list.length?<>{!cards.some(c=>c.sampleGroup)&&<Action label="Scan into this album" press={()=>route('scan')}/>}
+      {data==='Other'&&<Text style={[s.small,{marginBottom:15}]}>Tap Edit to file a memory in one or more albums.</Text>}
+      {list.length?<><Action label="Add to this album" press={()=>route('scan')}/>
         <View style={{marginTop:12}}><Grid cards={list} route={route} update={update}/></View>
       </>:<View style={s.box}>
         <View style={{alignItems:'center',marginVertical:12}}><Glyph icon="albums-outline" size={40} color={accent()}/></View>
-        <Text style={[s.sub,s.center]}>Add your first card</Text>
-        <Text style={[s.small,s.center]}>Scan a new card here, or open Edit details on an existing card and choose this album.</Text>
-        <Action label="Scan into this album" press={()=>route('scan')}/>
-        <Action label="Browse cards" secondary press={()=>route('cards')}/>
+        <Text style={[s.sub,s.center]}>Add your first memory</Text>
+        <Text style={[s.small,s.center]}>Save a card or artwork here, or open Edit details on an existing memory and choose this album.</Text>
+        <Action label="Add to this album" press={()=>route('scan')}/>
+        <Action label="Browse memories" secondary press={()=>route('cards')}/>
       </View>}
     </>;
   }
-  return <>
-    <Brand title="Your albums" caption={fresh?"Every collection starts with a memory.":"Keep your cards beautifully organized."} route={route}/>
-    {picker}
-    <ChildPicker albums={names}/>
-    <Pressable onPress={()=>show(true)} accessibilityRole="button" accessibilityLabel={createLabel}
+  const albumList=<>
+    <HintTarget screen="albums"><Pressable onPress={()=>show(true)} accessibilityRole="button" accessibilityLabel={createLabel}
         style={[s.button,s.line,{backgroundColor:accent(),marginBottom:14}]}>
       <Glyph icon="add" color="white"/><Text style={[s.text,{color:'white',flexShrink:1}]}>{createLabel}</Text>
     </Pressable>
+    <Pressable onPress={()=>show('artwork')} accessibilityRole="button" accessibilityLabel="New artwork album"
+      style={[s.button,s.secondary,s.line,{borderColor:accent(),marginBottom:14}]}>
+      <Glyph icon="color-palette-outline" color={accent()}/>
+      <Text style={[s.text,{color:accent()}]}>New artwork album</Text>
+    </Pressable></HintTarget>
+    {!!filter?.length&&!visible.length&&<Text style={[s.small,s.center]}>
+      {filter.length===1?'No albums for '+childName(filter[0])+' yet.':'No albums for these children yet.'}
+    </Text>}
     {visible.length>0&&<View style={s.wrap}>{visible.map(n=>
       <Pressable key={n} accessibilityRole="button" accessibilityLabel={childrenFor(n).length?label(n):label(n)+' · My albums'} onPress={()=>route('albums',n)}
         style={{width:'46%',margin:'2%',marginBottom:12}}>
         <View style={s.shadow}>
           <Cover name={n}/>
-          {filter?.length!==1&&<OwnerBadges ids={childrenFor(n)}/>}
+          {filter?.length!==1&&<OwnerBadges ids={childrenFor(n)} includeMe={includesMe(n)}/>}
         </View>
         <Text style={[s.small,s.center]}>{count(cards.filter(c=>groupsFor(c).includes(n)).length)}</Text>
       </Pressable>)}</View>}
-    {fresh&&<>
+    {fresh&&!filter?.length&&<>
       <Text style={s.sub}>A little inspiration</Text>
       <Text style={[s.small,{marginBottom:15}]}>Tap a cover to make it your own.</Text>
       <View style={s.wrap}>{inspiration.map(idea=>
@@ -247,9 +303,18 @@ function Albums({ data, cards, route, update }: Props) {
           <View style={s.shadow}><Cover name={idea.name} design={idea}/></View>
         </Pressable>)}</View>
     </>}
-    {admin&&!cards.some(c=>c.sampleGroup)&&<Pressable onPress={()=>route('demo')} style={[s.button,s.line]} accessibilityRole="button" accessibilityLabel="View demo collection">
+    {admin&&!filter?.length&&!cards.some(c=>c.sampleGroup)&&<Pressable onPress={()=>route('demo')} style={[s.button,s.line]} accessibilityRole="button" accessibilityLabel="View demo collection">
       <Text style={[s.text,{color:accent()}]}>View demo collection</Text><Glyph icon="chevron-forward" size={16} color={accent()}/>
     </Pressable>}
+  </>;
+  return <>
+    <Brand title="Your albums" caption={fresh?"Every collection starts with a memory.":"Keep cards and artwork together."} route={route}/>
+    {picker}
+    {childAlbums&&<ChildPicker albums={names}/>}
+    {childAlbums&&filter?.length===1?
+      <ChildCollection key={filter[0]} id={filter[0]} cards={cards} route={route} update={update}>
+        {albumList}
+      </ChildCollection>:albumList}
   </>;
 }
 
@@ -261,20 +326,92 @@ function GroupChip({ text, active, press }: { text: string; active: boolean; pre
   </Pressable>;
 }
 
+function GroupInput({add,cancel}:{add:(name:string)=>void;cancel:()=>void}){
+  const field=React.useRef<TextInput>(null);
+  const [value,set]=useState('');
+  const clean=value.trim().replace(/\s+/g,' ');
+  const submit=()=>{if(clean)add(clean);};
+  return <Modal transparent animationType="fade" onRequestClose={cancel} onShow={()=>field.current?.focus()}>
+    <View style={{flex:1,paddingHorizontal:20,paddingTop:'26%',backgroundColor:'#22161066'}}>
+      <View style={{backgroundColor:'#fffcf8',padding:18,gap:12,borderRadius:18}}>
+        <Text style={s.sub}>Add group</Text>
+        <TextInput ref={field} defaultValue="" onChangeText={set} maxLength={40} style={[s.text,s.input]}
+          accessibilityLabel="New group name" placeholder="New group name" autoCorrect={false}
+          returnKeyType="done" onSubmitEditing={submit}/>
+        <View style={[s.line,{justifyContent:'flex-end',gap:20}]}>
+          <Pressable accessibilityRole="button" onPress={cancel} style={{minHeight:44,justifyContent:'center',paddingHorizontal:6}}>
+            <Text style={s.text}>Cancel</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={submit} disabled={!clean}
+            style={[s.button,{paddingHorizontal:24,backgroundColor:accent(),opacity:clean?1:.4}]}>
+            <Text style={[s.text,{color:'white'}]}>Add</Text>
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  </Modal>;
+}
+
+function PersonFields({name,done}:{name:string;done:()=>void}){
+  const {people,savePeople}=usePortraitCatalog();
+  const entry=people.get(name);
+  const [first,setFirst]=useState(people.first(name));
+  const [last,setLast]=useState(entry.last);
+  const [groups,setGroups]=useState(()=>new Set(entry.groups));
+  const [adding,show]=useState(false);
+  const choices=[...new Set([...people.groups,...groups])];
+  const add=(clean:string)=>{
+    const group=choices.find(g=>people.key(g)===people.key(clean))||clean;
+    setGroups(new Set(groups).add(group));
+    show(false);
+  };
+  const save=()=>{
+    if(!first.trim())return;
+    entry.first=first.trim();
+    entry.last=last.trim();
+    entry.groups=new Set();
+    for(const g of groups)people.addGroup(name,g);
+    savePeople(name);
+    done();
+  };
+  return <View style={{padding:14,borderWidth:1,borderColor:'#63473131',borderRadius:15,marginVertical:12,backgroundColor:'#fffcf8',gap:8}}>
+    <Text style={s.small}>First name</Text>
+    <TextInput accessibilityLabel="First name" autoCorrect={false} returnKeyType="done" defaultValue={people.first(name)} onChangeText={setFirst} onEndEditing={e=>setFirst(e.nativeEvent.text)} maxLength={100} style={[s.input,s.text]}/>
+    <Text style={s.small}>Last name for sorting</Text>
+    <TextInput accessibilityLabel="Last name for sorting" autoCorrect={false} returnKeyType="done" defaultValue={entry.last} onChangeText={setLast} onEndEditing={e=>setLast(e.nativeEvent.text)} maxLength={100}
+      placeholder={name.trim().includes(' ')?people.surname(name):'Last name'} style={[s.input,s.text]}/>
+    <Text style={s.small}>Groups</Text>
+    <View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>
+      {choices.map(g=><GroupChip key={g} text={g} active={groups.has(g)} press={()=>{
+        const next=new Set(groups);
+        if(next.has(g))next.delete(g);else next.add(g);
+        setGroups(next);
+      }}/>)}
+      <Pressable accessibilityRole="button" style={s.line} onPress={()=>show(!adding)}>
+        <Text style={[s.text,{color:accent(),fontSize:15}]}>{adding?'Cancel':'+ Add group'}</Text>
+      </Pressable>
+    </View>
+    {adding&&<GroupInput add={add} cancel={()=>show(false)}/>}
+    {!first.trim()&&<Text style={s.small}>Enter a first name.</Text>}
+    <Pressable accessibilityRole="button" disabled={!first.trim()} onPress={save}
+      style={[s.button,{backgroundColor:accent(),opacity:first.trim()?1:.4}]}>
+      <Text style={[s.text,{color:'white'}]}>Save changes</Text>
+    </Pressable>
+  </View>;
+}
+
 function People({ data, cards, route }: Props) {
-  const [, refresh] = React.useReducer(n => n + 1, 0);
-  const [newGroup, setNewGroup] = useState('');
-  const [showLast, setShowLast] = useState(false);
+  const [menu,open]=useState('');
+  const {people,savePeople}=usePortraitCatalog();
   if(!cards.length)return <FirstVisit route={route} directory/>;
   const demo = cards.some(c=>!!c.sampleGroup);
-  const people = demo ? directories.demo : directories;
-  const names = distinctNames(cards.flatMap(correspondents));
+  const names = peopleNames(cards);
   const personName = data && names.find(n => people.key(n) === people.key(data));
   const pin = (name: string) => {
     const entry = people.get(name);
-    return <Pressable accessibilityRole="button" accessibilityLabel={(entry.pinned ? 'Unpin ' : 'Pin ') + name}
+    return <Pressable accessibilityRole="button" accessibilityLabel={(entry.pinned ? 'Unpin ' : 'Pin ') + people.display(name)}
       accessibilityState={{ selected: entry.pinned }} style={s.tool}
-      onPress={() => { entry.pinned = !entry.pinned; refresh(); }}>
+      onPress={() => { entry.pinned = !entry.pinned; savePeople(name); }}>
       <View style={{ transform: [{rotate:'32deg'}] }}>
         <Glyph icon={entry.pinned ? 'pin' : 'pin-outline'} size={22} color={entry.pinned ? accent() : '#846c5f'} />
       </View>
@@ -288,74 +425,65 @@ function People({ data, cards, route }: Props) {
       const disabled = !people.canMove(current, next);
       return <Pressable accessibilityRole="button" accessibilityLabel={'Move ' + current + (up ? ' up' : ' down')}
         disabled={disabled} accessibilityState={{disabled}} style={[s.tool, disabled && {opacity:.32}]}
-        onPress={() => { people.move(current, next); refresh(); }}>
+        onPress={() => { people.move(current, next); savePeople(current,next); }}>
         <Glyph icon={up ? 'arrow-up' : 'arrow-down'} size={20} color={accent()} />
       </Pressable>;
     };
+    const toggle=(panel:string)=>open(menu===panel?'':panel);
+    const add=(newGroup:string)=>{
+      const group=people.createGroup(newGroup);
+      if(group){savePeople();open('groups');}
+    };
     return <>
-      <Brand title="People" route={route} caption="Every story, by sender and recipient." />
-      <Segments options={people.sorts} value={people.sort} set={i => { people.sort = i; refresh(); }} />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:7}}>
-        {['', ...people.groups].map(group => <GroupChip key={group} text={group || 'All people'}
-          active={group === people.filter} press={() => { people.filter = group; refresh(); }} />)}
-      </ScrollView>
-      <Text style={[s.small,{marginVertical:10}]}>{manual ?
-        'Use the arrows to reorder. Pinned people stay first.' : 'Tap a person to add a photo or edit groups.'}</Text>
+      <Brand title="People" route={route} />
+      <View style={{flexDirection:'row',alignItems:'center',gap:12,marginBottom:6}}>
+        {(['groups','sort'] as const).map(panel=>{
+          const group=panel==='groups';
+          const value=group?people.filter||'All people':people.sorts[people.sort];
+          return <Pressable key={panel} accessibilityRole="button" accessibilityState={{expanded:menu===panel}}
+            accessibilityLabel={(group?'Filter by group, ':'Sort by ')+value} onPress={()=>toggle(panel)}
+            style={{flex:1,minHeight:44,flexDirection:'row',alignItems:'center',gap:5}}>
+            <Glyph icon={group?'people-outline':'swap-vertical'} size={16} color={accent()}/>
+            <Text numberOfLines={1} style={[s.text,{fontSize:14,flexShrink:1}]}>{value}</Text>
+            <Glyph icon={menu===panel?'chevron-up':'chevron-down'} size={13} color={accent()}/>
+          </Pressable>;
+        })}
+      </View>
+      {menu==='add'&&<GroupInput add={add} cancel={()=>open('groups')}/>}
+      {menu==='sort'&&<Segments options={people.sorts} value={people.sort} set={i=>{people.sort=i;open('');}}/>}
+      {menu==='groups'&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:6,marginBottom:10}}>
+        {['',...people.groups].map(group=><GroupChip key={group} text={group||'All people'}
+          active={group===people.filter} press={()=>{people.filter=group;open('');}}/>)}
+        <Pressable accessibilityRole="button" accessibilityLabel="Add group" onPress={()=>open('add')}
+          style={{minHeight:44,justifyContent:'center',paddingHorizontal:10}}>
+          <Text style={[s.text,{fontSize:14,color:accent()}]}>+ Add group</Text>
+        </Pressable>
+      </View>}
+      {manual&&<Text style={s.small}>Use the arrows to reorder. Pinned people stay first.</Text>}
       {visible.map((name, i) => {
         const labels = Array.from(people.get(name).groups).join(' · ');
-        return <View key={name} style={[s.line, s.row, {gap:0}]}>
-          <Pressable accessibilityRole="button" accessibilityLabel={name} onPress={() => route('people', name)}
+        const row=<View key={name} style={[s.line, s.row, {gap:0}]}>
+          <Pressable accessibilityRole="button" accessibilityLabel={people.display(name)} onPress={() => route('people', name)}
             style={[s.line, s.fill, {minHeight:44}]}>
-            <Avatar demo={demo} name={name} />
+            <Avatar demo={demo} name={name} initials={Array.from(people.display(name))[0]?.toUpperCase()}/>
             <View style={s.fill}>
-              <Text style={s.text}>{name}</Text>
+              <Text style={s.text}>{people.display(name)}</Text>
               {!!labels && <Text numberOfLines={1} style={[s.small,{color:accent(),marginVertical:2}]}>{labels}</Text>}
             </View>
           </Pressable>
           {pin(name)}{manual && <>{move(i,true)}{move(i,false)}</>}
         </View>;
+        return i===0?<HintTarget key={name} screen="people">{row}</HintTarget>:row;
       })}
-      {!visible.length && <>
-        <Text style={[s.sub,s.center]}>No people in this group</Text>
-        <Action secondary label="All people" press={() => { people.filter=''; refresh(); }} />
-      </>}
+      {!visible.length && <Text style={[s.sub,s.center]}>{people.filter?'No people in this group':'Add a sender or recipient to a card to see them here.'}</Text>}
     </>;
   }
-  const entry = people.get(personName);
-  const add = () => {
-    people.addGroup(personName,newGroup);
-    setNewGroup('');
-    refresh();
-  };
   const list = cards.filter(c => correspondents(c).some(n => people.key(n) === people.key(personName))).sort((a,b) => b.date.localeCompare(a.date));
   const sent = list.filter(c => c.sent).length;
   return <>
-    <Bar title={personName} back={() => route('people')} />
-    <PhotoEditor name={personName} demo={demo} summary={list.length-sent+' received · '+sent+' sent'} pin={pin(personName)}/>
-    <View style={{ padding:12, borderWidth:1, borderColor:'#63473131', borderRadius:15, marginVertical:12, backgroundColor:'#fffcf8' }}>
-      <Text style={s.sub}>Groups</Text>
-      <View style={{flexDirection:'row',flexWrap:'wrap',gap:7,marginVertical:10}}>
-        {people.groups.map(group => <GroupChip key={group} text={group} active={entry.groups.has(group)}
-          press={() => { people.toggle(personName,group); refresh(); }} />)}
-      </View>
-      <View style={s.line}>
-        <TextInput value={newGroup} onChangeText={setNewGroup} maxLength={40} style={[s.text,s.input,s.fill]}
-          accessibilityLabel="New group name" placeholder="New group name" onSubmitEditing={add} />
-        <Pressable accessibilityRole="button" onPress={add} disabled={!newGroup.trim()} style={s.tool}>
-          <Text style={[s.text,{color:accent(),opacity:newGroup.trim()?1:.35}]}>Add</Text>
-        </Pressable>
-      </View>
-      <Pressable accessibilityRole="button" accessibilityState={{expanded:showLast}} onPress={() => setShowLast(!showLast)}
-        style={[s.line,{minHeight:44}]}>
-        <Glyph icon={showLast ? 'chevron-down' : 'chevron-forward'} size={17} color={accent()}/>
-        <Text style={[s.text,{color:accent(),fontSize:15}]}>Sort by last name</Text>
-      </Pressable>
-      {showLast && <>
-        <Text style={s.small}>Choose a surname for sorting. The displayed name stays the same.</Text>
-        <TextInput accessibilityLabel="Sort surname" maxLength={100} style={[s.input,s.text]}
-          defaultValue={entry.last} placeholder={people.surname(personName)} onChangeText={text => { entry.last = text; }} />
-      </>}
-    </View>
+    <Bar title={people.display(personName)} back={() => route('people')} />
+    <PhotoEditor name={personName} initials={Array.from(people.display(personName))[0]?.toUpperCase()} demo={demo} summary={list.length-sent+' received · '+sent+' sent'} pin={pin(personName)}/>
+    <PersonFields name={personName} done={()=>route('people')}/>
     {list.map(c => <View key={c.id}>
       <Text style={[s.center, s.italic, { marginVertical: 18 }]}>{date(c)}</Text>
       <Pressable accessibilityLabel={'Open ' + c.title} onPress={() => route('viewer', c)} style={{ flexDirection: 'row', alignItems:'center', padding: 5 }}>
@@ -382,6 +510,7 @@ function Check({ label, checked, toggle, compact }: { label: string; checked: bo
 
 function Thanks({ data, cards, route, update }: Props) {
   const [tab, select] = useState(data === 'sent' ? 1 : 0);
+  const [direction,setDirection]=useState(data==='sent'?2:0);
   const all = cards.filter(c => !c.sent && c.thank);
   const done = all.filter(c => c.thanked).length;
   const list = all.filter(c => c.thanked === !!tab);
@@ -395,10 +524,10 @@ function Thanks({ data, cards, route, update }: Props) {
         <View style={{ backgroundColor: accent(), width: (100 * sent / (total || 1)) + '%' as `${number}%`, height: 10, borderRadius: 8 }} />
       </View>
     </View>
-    <Segments value={tab} set={select} options={['Pending (' + (all.length - done) + ')', 'Sent (' + done + ')']} />
+    <HintTarget screen="thanks"><Segments value={tab} set={select} options={['Pending (' + (all.length - done) + ')', 'Sent (' + done + ')']} /></HintTarget>
     {list.map(c => <View key={c.id} style={s.row}>
       <View style={s.line}>
-      {!individual(c)&&<Check compact checked={c.thanked} toggle={() => update({ ...c, thanked: !c.thanked })} label={'Thank-you sent to ' + person(c)} />}
+      {!individual(c)&&<Check compact checked={c.thanked} toggle={() => update({ ...c, thanked: !c.thanked })} label={person(c)?'Thank-you sent to '+person(c):'Thank-you sent'} />}
       <Pressable style={[s.fill, s.line]} accessibilityRole="button" accessibilityLabel={'Open '+c.title} onPress={() => route('viewer', c)}>
         <CardPhoto photo={c.images[0]} width={52} height={70}/>
         <View style={s.fill}><Text style={s.sub} numberOfLines={2}>{person(c)}</Text><Text style={s.italic}>{c.gift || c.title}</Text>
@@ -410,7 +539,7 @@ function Thanks({ data, cards, route, update }: Props) {
       <ThankTracker card={c} update={update}/>
       <View style={[s.line,{justifyContent:'space-between',gap:4,flexWrap:'wrap'}]}>
         <EditDetails card={c} press={()=>route('details',c)}/>
-        <Pressable accessibilityRole="button" accessibilityLabel={'Write a thank you to '+person(c)}
+        <Pressable accessibilityRole="button" accessibilityLabel={person(c)?'Write a thank you to '+person(c):'Write a thank you'}
           onPress={()=>route('thanksDraft',c)} style={{minHeight:44,flexDirection:'row',alignItems:'center',gap:5,paddingHorizontal:4}}>
           <Glyph icon="mail-outline" size={16} color={accent()}/>
           <Text style={[s.small,{color:accent()}]}>Write a thank you</Text>
@@ -426,12 +555,14 @@ function Summary({ card, route }: { card: Card; route: Props['route'] }) {
     <View style={[s.shadow, { width: '29%', marginHorizontal: 10, transform: [{rotate: '-4deg'}] }]}>
       <CardPhoto photo={card.images[0]}/>
     </View>
-    <View style={s.fill}><Text style={s.sub} numberOfLines={2}>{who(card)}</Text><Text style={s.italic}>{card.title}</Text></View>
+    <View style={s.fill}>{!!who(card)&&<Text style={s.sub} numberOfLines={2}>{who(card)}</Text>}<Text style={s.italic}>{card.title}</Text></View>
     <Glyph icon="chevron-forward" />
   </Pressable>;
 }
 
 function Details({ data, cards, route, update }: Props) {
+  const book=useBook();
+  const albums=useAlbums();
   const [draftCard, set] = useState<Card>(() => cards.find(c => c.id === data?.id) ?? cards[0]);
   const original=React.useRef(draftCard);
   const previousScreen=()=>{
@@ -446,17 +577,18 @@ function Details({ data, cards, route, update }: Props) {
   const save = (draft = false) => {
     if (!validDate(card.date)) { setInvalid(true); return; }
     const previous = cards.find(c => c.id === card.id) ?? card;
-    const saved: Card = { ...card, ...normalizeSenders(card), draft: updatedDraft(previous, card),
-      recipient: card.recipient?.trim(), title: card.title.trim() || 'New card',
+    const {card:saved,created}=albums.fileArtwork({ ...card, ...normalizeSenders(card), draft: updatedDraft(previous, card),
+      recipient: card.recipient?.trim(), title: card.title.trim() || (card.format==='artwork'?'Artwork':'New card'),
       albums: memberships(card), album: memberships(card)[0] ?? '',
-      thank: !card.sent && (draft || card.thank), thanked: !card.sent && card.thanked };
+      thank: !card.sent && (draft || card.thank), thanked: !card.sent && card.thanked });
+    book.updateSaved(saved,false,[...albums.backup(memberships(saved)),...created]);
     update(saved);
     if (draft) route('draft', saved);
     else route('back');
   };
   return <>
-    <Bar title="Card details" back={previousScreen} />
-    <Summary card={card} route={route} />
+    <Bar title={card.format==='artwork'?'Artwork details':'Card details'} back={previousScreen} />
+    <HintTarget screen="details"><Summary card={card} route={route} /></HintTarget>
     <Action label="Edit scans" secondary press={()=>route('scans',card)}/>
     <Organize cards={cards} card={card} onChange={set} />
     {card.thank&&!card.sent&&<Action label="Write a thank-you" secondary press={() => save(true)} />}
@@ -523,6 +655,36 @@ function Profile() {
   </View>;
 }
 
+function Membership(){
+  const [status,setStatus]=useState('');
+  const [restoring,setRestoring]=useState(false);
+  React.useEffect(()=>{
+    let active=true;
+    async function check(){
+      const grant=await freeMembership();
+      const paid=await store?.membership();
+      if(active)setStatus([grant.free?'Free membership':'',paid?'Annual subscription via Apple':''].filter(Boolean).join(' · '));
+    }
+    void check().catch(()=>{if(active)setStatus('Couldn’t check your membership.');});
+    return ()=>{active=false;};
+  },[]);
+  async function restore(){
+    if(!store||restoring)return;
+    setRestoring(true);
+    try{
+      if(await store.restore())setStatus('Annual subscription via Apple');
+      else Alert.alert('No active Apple subscription found');
+    }catch{Alert.alert('Couldn’t restore purchases','Check your connection and try again.');}
+    finally{setRestoring(false);}
+  }
+  return <>
+    {!!status&&<Text style={s.small}>{status}</Text>}
+    {!!store&&<Pressable accessibilityRole="button" disabled={restoring} style={[s.row,s.line,{paddingHorizontal:10}]} onPress={()=>void restore()}>
+      <Text style={s.text}>{restoring?'Restoring…':'Restore purchases'}</Text>
+    </Pressable>}
+  </>;
+}
+
 function AccountActions() {
   const {signOut} = useAuthContext();
   const [busy, setBusy] = useState(false);
@@ -540,6 +702,7 @@ function AccountActions() {
         if (remove) {
           await deleteAccount();
           deleted = true;
+          await tracking.reset().catch(()=>{});
         }
         await signOut();
       } catch {
@@ -559,6 +722,7 @@ function AccountActions() {
   }
   return <>
     <Text style={s.group}>Account</Text>
+    <Membership/>
     {['Sign out','Delete account'].map((title,i)=>
       <Pressable key={title} accessibilityRole="button" disabled={busy} onPress={()=>confirm(i===1)}
         style={[s.row,s.line,{paddingHorizontal:10,opacity:busy?0.5:1}]}>
@@ -572,6 +736,7 @@ function AccountActions() {
 function Settings({ route }: Props) {
   const admin=useAdminTools();
   const book=useBook();
+  const {childAlbums,setChildAlbums}=useAlbums();
   const current = usePreferences();
   const change = updatePreferences;
   const toggle = (label: string, key: 'suggestions'|'reduceMotion') =>
@@ -586,6 +751,12 @@ function Settings({ route }: Props) {
     <Segments options={['Rose','Sage','Espresso']} value={current.theme} set={theme => change({ theme })} />
     <Text style={s.small}>Button and selection color</Text>
     {toggle('Reduce motion','reduceMotion')}
+    <Text style={s.group}>Albums</Text>
+    <HintTarget screen="settings"><View style={[s.row,s.line]}>
+      <Text style={[s.fill,s.text]}>Show child profiles</Text>
+      <Switch accessibilityLabel="Show child profiles" value={childAlbums} onValueChange={setChildAlbums} trackColor={{true:accent()}}/>
+    </View></HintTarget>
+    <Text style={s.small}>Add a child in Albums to group their cards and see artwork by age. Turning this off keeps saved memories and profiles.</Text>
     <ReminderSettings/>
     <Text style={s.group}>Privacy</Text>
     {toggle('Draft suggestions','suggestions')}
@@ -598,7 +769,7 @@ function Settings({ route }: Props) {
     </>}
     <Action label="Privacy Policy" secondary press={()=>void Linking.openURL('https://card-keeper.justinetien.com/privacy')}/>
     <Action label="Support" secondary press={()=>void Linking.openURL('https://card-keeper.justinetien.com/support')}/>
-    <Text style={[s.small,s.box]}>{book.cloud?'Your account saves scans, albums, portraits, card details and thank-you notes. Check the save status before leaving.':'Changes to the sample collection last only for this session.'}</Text>
+    <Text style={[s.small,s.box]}>{book.cloud?'Your account saves scans, albums, portraits, artwork, memory details and thank-you notes. Check the save status before leaving.':'Changes to the sample collection last only for this session.'}</Text>
     {book.cloud && <AccountActions/>}
   </>;
 }
@@ -620,7 +791,7 @@ function Account({ name, route }: Props) {
       {['Unlimited cards','Cloud storage','Full-resolution originals'].map(label =>
         <View key={label} style={[s.row,s.line]}><Glyph icon="checkmark-circle-outline" color={accent()} /><Text style={s.text}>{label}</Text></View>)}
       <View style={s.box}><Text style={[s.italic,s.center]}>7 days free, then</Text>
-        <Text style={[s.title,s.center]}>$29.99 a year</Text></View>
+        <Text style={[s.title,s.center]}>$19.99 a year</Text></View>
       <Action label="Preview free trial" press={() => route('home')} />
       <Text style={[s.small,s.center]}>Demo only · No purchase or trial will start.</Text>
       <Action secondary label="Back to settings" press={() => route('settings')} />
@@ -639,7 +810,7 @@ export default function Sections(props: Props) {
   const key = props.name + ':' + (props.data?.id ?? props.data ?? '');
   return <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView key={key} contentContainerStyle={s.container} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-      <Screen {...props} />
+      <Screen {...props} cards={props.name==='people'?props.cards.filter(c=>c.format!=='artwork'):props.cards} />
     </ScrollView>
   </KeyboardAvoidingView>;
 }
@@ -665,6 +836,11 @@ const s = StyleSheet.create({
   tabs: { flexDirection: 'row', marginVertical: 12, borderRadius: 14, borderColor: '#67403155', borderWidth: 1, overflow: 'hidden' },
   tab: { flex: 1, minHeight: 42, borderRadius: 13, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4 },
+  // Stretch each row to its tallest caption. Keep the photo baseline and actions aligned.
+  memoryTile: { width:'33.33%', paddingHorizontal:4, marginBottom:15 },
+  memoryBody: { flexGrow:1 },
+  memoryFrame: { width:'100%', aspectRatio:3/4 },
+  memoryDate: { fontSize:15, marginTop:'auto' },
   tile: { alignSelf:'flex-end', width:'33.33%', paddingHorizontal: 4, marginBottom: 15 },
   shadow: { shadowColor: '#3e2418', shadowOpacity: 0.18, shadowOffset: {width:0,height:3}, shadowRadius: 4, elevation: 3 },
   box: { backgroundColor:'#f3dfd8', borderRadius: 15, padding: 14, marginVertical:12 },
