@@ -8,11 +8,9 @@ import {useAndroidBack} from './useAndroidBack';
 import {colors,fonts} from './shared';
 import {accent} from './preferences';
 import {useBook} from './Drafts';
-import {tracking} from '../lib/tourTracking';
 import {hintHistory,spotlight} from './hintState';
 
 const tips={
-  sample:'Open this sample card and swipe left to turn the pages.',
   demoAdd:'Tap + to scan a card or artwork.',
   home:'Save your first memory',
   scan:'Choose Greeting card to capture the cover and inside pages, or Artwork to save a drawing or painting.',
@@ -26,33 +24,7 @@ const tips={
   details:'Tap the preview to see the full memory. Save changes when you finish editing.',
 };
 type Screen=keyof typeof tips;
-const history=hintHistory(AsyncStorage);
-export function useSampleWalkthrough(demo:boolean){
-  const skipSwipe=useRef(false);
-  const [turned,setTurned]=useState<boolean|null>(null);
-  useEffect(()=>{
-    if(!demo)return;
-    let active=true;
-    void Promise.all([tracking.assignment(),history.unseen('demo','turned')]).then(([variant,unseen])=>{
-      if(!active)return;
-      skipSwipe.current=variant==='A';
-      setTurned(current=>current??(skipSwipe.current||!unseen));
-    });
-    return ()=>{active=false;};
-  },[demo]);
-  const complete=useCallback(()=>{
-    history.shown('demo','turned');
-    setTurned(true);
-  },[]);
-  const [replays,setReplays]=useState(0);
-  const replay=useCallback(async()=>{
-    setTurned(null);
-    await history.resetWalkthrough();
-    setReplays(count=>count+1);
-    setTurned(skipSwipe.current);
-  },[]);
-  return {turned,complete,replay,replays};
-}
+const accountHistory=hintHistory(AsyncStorage);
 type Target={screen:Screen;view:View;message?:string;direct?:boolean};
 type Register=(target:Target|null)=>void;
 const Context=createContext<{screen:string;register:Register}|null>(null);
@@ -75,9 +47,10 @@ export function HintTarget({screen,message,direct,...props}:ViewProps & Omit<Tar
 type Bounds=NonNullable<ReturnType<typeof spotlight>>;
 type Layout={hole:Bounds|null;width:number;height:number;target:Target};
 
-export function HintLayer({scope,screen,children,startScan}:{
-  scope:string;screen:string;children:React.ReactNode;startScan:()=>void;
+export function HintLayer({scope,screen,children,startScan,replays=0}:{
+  scope:string;screen:string;children:React.ReactNode;startScan:()=>void;replays?:number;
 }){
+  const history=React.useMemo(()=>scope==='demo'?hintHistory():accountHistory,[scope,replays]);
   const hintScope=process.env.EXPO_PUBLIC_SANDBOX_PURCHASES==='1'&&screen==='home'?scope+'.homeBubble':scope;
   const root=useRef<View>(null);
   const [target,register]=useState<Target|null>(null);
@@ -95,30 +68,37 @@ export function HintLayer({scope,screen,children,startScan}:{
     setLayout(null);
     if(!active)return;
     let cancelled=false;
+    // A native transition can report a zero-sized target on the first frame.
+    // Retry briefly, without marking the hint seen until it actually renders.
+    let attempts=0;
+    let timer:ReturnType<typeof setTimeout>;
+    const retry=()=>{if(!cancelled&&++attempts<8)timer=setTimeout(measure,100);};
     const measure=()=>root.current?.measureInWindow((x,y,w,h)=>{
-      if(cancelled||!w||!h)return;
+      if(cancelled)return;
+      if(!w||!h)return retry();
       active.view.measureInWindow((tx,ty,tw,th)=>{
-        if(cancelled||!tw||!th)return;
+        if(cancelled)return;
+        if(!tw||!th)return retry();
         // A draft shelf or large text can put the Home button behind the tab bar.
         const clipped=active.direct && (ty<y+top+80 || ty+th>y+h-bottom-70);
         const hole=clipped?null:spotlight({x,y,width:w,height:h},{x:tx,y:ty,width:tw,height:th});
         setLayout({hole,width:w,height:h,target:active});
       });
     });
-    const timer=setTimeout(async()=>{
+    timer=setTimeout(async()=>{
       if(displayed.current!==active.screen && !await history.unseen(hintScope,active.screen))return;
       if(!cancelled)measure();
     },120);
     return ()=>{cancelled=true;clearTimeout(timer);};
-  },[active,hintScope,width,height,fontScale,top,bottom]);
+  },[active,history,hintScope,width,height,fontScale,top,bottom]);
   const visible=layout&&layout.target===active?layout:null;
   useReleasePrompts(book.cloud&&scope!=='demo'&&screen==='home'&&ready&&!visible);
   useEffect(()=>{
     if(!visible)return;
     displayed.current=visible.target.screen;
     history.shown(hintScope,visible.target.screen);
-  },[visible,hintScope]);
-  useLayoutEffect(()=>{displayed.current=null;},[screen,scope]);
+  },[visible,history,hintScope]);
+  useLayoutEffect(()=>{displayed.current=null;},[screen,scope,history]);
   return <Context.Provider value={{screen,register}}>
     <View ref={root} collapsable={false} style={styles.root}>
       <View style={styles.root} onTouchStart={visible?dismiss:undefined}

@@ -1,5 +1,6 @@
 import {openedMemory} from './releasePrompts';
-import {HintTarget,HintLayer,useSampleWalkthrough} from './Hints';
+import {HintTarget,HintLayer} from './Hints';
+import {collectionTip} from './hintState';
 import {holdDemoScan} from './demoScan';
 import {byline,refreshArtists} from './artwork';
 import {EdgeBack} from './EdgeBack';
@@ -99,7 +100,7 @@ function Home({ cards, route, shelf }: { cards: Card[]; route: Navigate; shelf?:
         <Text adjustsFontSizeToFit numberOfLines={1} style={[s.heading, {fontSize:size*.085}]}>Good {greeting}{demo?', Justine':''}.</Text>
         <Text style={[s.byline, {fontSize:size*.0495}]}>Welcome back to your little collection of love.</Text>
       </View>
-      <HintTarget screen="sample" style={[s.featured, {minHeight:heroHeight}]}>
+      <View style={[s.featured, {minHeight:heroHeight}]}>
           <Image source={images.linen} style={[StyleSheet.absoluteFill, { borderRadius:18, opacity:0.36 }]} />
           <Pressable style={s.preview} accessibilityRole="button" accessibilityLabel={'Open memory, ' + featured.title} onPress={() => route('viewer', featured)}>
             <View style={[s.paper,{...fittedPhoto(featured.images[0],Math.min(size*.40,heroHeight*.95),heroHeight*.91),transform:[{rotate:'-8deg'}]}]}>
@@ -117,7 +118,7 @@ function Home({ cards, route, shelf }: { cards: Card[]; route: Navigate; shelf?:
             </Pressable>
             <EditDetails card={featured} press={()=>route('details',featured)} />
           </View>
-        </HintTarget>
+        </View>
       {!!recent.length&&<View>
         <Text style={[s.heading,{fontSize:size*.066,marginBottom:10}]}>Recently added</Text>
         <View style={[s.row,{gap:size*.026,alignItems:'flex-end'}]}>
@@ -180,8 +181,7 @@ export default function FoldKeep({ start = "home",scope, session, sample }: { st
 function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:string;session?:string;start?:string;demoTab?:string;exit?:(scan:boolean)=>void}) {
   const admin=useAdminTools();
   const guest=!!demoTab&&!admin;
-  const {turned,complete,replay,replays}=useSampleWalkthrough(!!demoTab);
-  const [teaching,setTeaching]=useState(false);
+  const [replays,setReplays]=useState(0);
   const [preview,setPreview]=useState('');
   const [scanBackground,setScanBackground]=useState('');
   const [draftId,setDraftId]=useState<string>();
@@ -231,7 +231,6 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
       setScanId(args.id);
     } else if (next==='viewer' && typeof args==='object') {
       if(!demoTab)openedMemory();
-      setTeaching(!!demoTab&&turned!==true&&args.format!=='artwork');
       setReturnViewer(false);
       showGallery(gallery?.filter(c=>c.format==='artwork').map(c=>c.id));
       setViewing(args);
@@ -267,22 +266,20 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
   const showViewer=!!viewedCard&&!returnViewer;
   const showEditor=!!editing&&!showViewer&&!scanCard;
   const showBase=!showViewer&&!editing&&!scanCard;
-  const homeHint=turned===null?'':turned?'demoAdd':'sample';
-  const hintScreen=scanCard?'':showViewer?(teaching?'':'viewer'):showEditor?'details':
-    demoTab&&name==='home'?homeHint:name;
+  const hintScreen=scanCard?'':collectionTip(showViewer?'viewer':showEditor?'details':name,!!demoTab);
   const active = name==='people'||name==='cards'||name==='albums'?name:'home';
   return <DraftProvider scope={demoTab?'preview':scope}><PersonPhotoProvider demo={!!demoTab}><PlannerProvider scope={scope} demo={!!demoTab}><CoverProvider renamed={(id,name)=>setCards(old=>old.map(card=>
         card.format==='artwork'?refreshArtists(card,key=>key===id?name:undefined):!card.sent&&card.recipientChildId===id?{...card,recipient:name}:card))} add={name=>setAlbums(old=>old.includes(name)?old:[...old,name])}>
       <CloudLibrary session={session} setCards={setCards} thankEdits={thankEdits}/>
       <AlbumNames.Provider value={albums}>
       {admin&&preview?<Collection demoTab={preview} exit={scan=>{setPreview('');if(scan)setScreen({name:'scan'});}}/>:<>
-      <HintLayer scope={demoTab?'demo':scope} startScan={()=>route('scan')}
+      <HintLayer replays={replays} scope={demoTab?'demo':scope} startScan={()=>route('scan')}
         screen={hintScreen}>
       <SafeAreaView style={[s.safe,!!scanBackground&&{backgroundColor:scanBackground}]}>
       {exit&&name!=='scan'&&<View style={s.banner}>
         <View style={{flexDirection:'row',alignItems:'center',gap:16,flexWrap:'wrap',justifyContent:'center'}}>
           <Text style={s.label}>Sample collection</Text>
-          {name==='home'&&showBase&&<Pressable accessibilityRole="button" disabled={turned===null} onPress={replay} hitSlop={6}>
+          {name==='home'&&showBase&&<Pressable accessibilityRole="button" onPress={()=>setReplays(n=>n+1)} hitSlop={6}>
             <Text style={[s.label,{color:color(),textDecorationLine:'underline'}]}>Replay tips</Text>
           </Pressable>}
         </View>
@@ -294,7 +291,7 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
         back={()=>name==='home'?exit?.(false):route('home')}
         style={[s.container,name==='scan'&&{maxWidth:960},!showBase&&{display:'none'}]}>
         <View style={{flex:1}}>
-          {name==='home' ? <Home key={replays} cards={cards} route={route} shelf={(!demoTab||guest)&&<DraftShelf guest={guest}
+          {name==='home' ? <Home cards={cards} route={route} shelf={(!demoTab||guest)&&<DraftShelf guest={guest}
             resume={(id,album)=>{setDraftId(id);setScreen({name:'scan',data:album});}}/>}/> :
             name==='sending' ? <Sending cards={cards} back={()=>route('home')}/> :
             name==='scan' ? <Scanner setBackground={setScanBackground} resumeId={draftId} guestSave={guest&&exit?(scan,draft)=>{
@@ -318,7 +315,6 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
       {showViewer && <Viewer key={viewedCard.id+':'+viewedCard.images.length} card={viewedCard}
         gallery={!editing&&name!=='details'&&viewedCard.format==='artwork'?
           (galleryIds?.map(id=>cards.find(c=>c.id===id)).filter((c):c is Card=>!!c)??cards.filter(c=>c.format==='artwork')):undefined}
-        onPageTurn={teaching?complete:undefined}
         changeArtwork={setViewing}
         suspended={!!scanCard}
         onScans={()=>setScanId(viewedCard.id)}

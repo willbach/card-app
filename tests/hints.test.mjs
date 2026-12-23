@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {hintHistory,spotlight} from '../src/fold/hintState.ts';
+import {collectionTip,hintHistory,spotlight} from '../src/fold/hintState.ts';
 
 test('only displayed hints count, once per screen and account across restarts',async()=>{
   const keys=new Map();
@@ -38,18 +38,36 @@ test('spotlight follows safe areas, centered tablet content and smaller screens'
   assert.equal(spotlight(frame,{x:140,y:116,width:0,height:50}),null);
 });
 
-test('replay restores only the demo card and scan walkthrough',async()=>{
-  const keys=new Map([['foldkeep.hints.v1.demo.sample','1']]);
-  const store={getItem:async k=>keys.get(k),setItem:async(k,v)=>keys.set(k,v),removeItem:async k=>keys.delete(k)};
-  const hints=hintHistory(store);
-  assert.equal(await hints.unseen('demo','sample'),true);
-  for(const scope of ['demo','account'])for(const name of ['sample','turned','demoAdd','albums'])hints.shown(scope,name);
-  await hints.resetWalkthrough();
-  for(const history of [hints,hintHistory(store)]){
-    for(const name of ['sample','turned','demoAdd']){
-      assert.equal(await history.unseen('demo',name),true);
-      assert.equal(await history.unseen('account',name),false);
+test('each sample visit and replay restores all tips without touching saved account history',async()=>{
+  const keys=new Map([['foldkeep.hints.v2.demo.turned','1'],['foldkeep.hints.v1.demo.cards','1']]);
+  const store={getItem:async k=>keys.get(k),setItem:async(k,v)=>keys.set(k,v)};
+  const account=hintHistory(store);
+  const screens=['demoAdd','scan','cards','people','albums','viewer','sending','settings','thanks','details'];
+  for(const name of screens)account.shown('account',name);
+  const before=new Map(keys);
+  for(const visit of [hintHistory(),hintHistory(),hintHistory()]){
+    for(const name of screens){
+      assert.equal(await visit.unseen('demo',name),true);
+      visit.shown('demo',name);
+      assert.equal(await visit.unseen('demo',name),false);
+      assert.equal(await hintHistory(store).unseen('account',name),false);
     }
-    assert.equal(await history.unseen('demo','albums'),false);
   }
+  assert.deepEqual(keys,before);
+});
+
+test('sample Home immediately highlights + and the viewer is independent of page turns',async()=>{
+  for(const visit of [hintHistory(),hintHistory()]){
+    const flow=['home','viewer','home','scan','viewer'];
+    const displayed=[];
+    for(const screen of flow){
+      const tip=collectionTip(screen,true);
+      if(await visit.unseen('demo',tip)){
+        displayed.push(tip);
+        visit.shown('demo',tip);
+      }
+    }
+    assert.deepEqual(displayed,['demoAdd','viewer','scan']);
+  }
+  assert.equal(collectionTip('home',false),'home');
 });

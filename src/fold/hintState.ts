@@ -1,29 +1,23 @@
+export function collectionTip(screen:string,sample:boolean){
+  return sample&&screen==='home'?'demoAdd':screen;
+}
+
 type Storage = {
-  removeItem(key:string): Promise<void>;
   getItem(key:string): Promise<string|null>;
   setItem(key:string,value:string): Promise<void>;
 };
 
-export function hintHistory(storage:Storage) {
+// Samples get an in-memory history per visit or replay. Only personal
+// collections pass persistent storage, scoped to the signed-in user.
+export function hintHistory(storage?:Storage) {
   const seen=new Set<string>();
-  const walkthrough=['sample','turned','demoAdd'];
-  const key=(scope:string,screen:string)=>{
-    const version=scope==='demo'&&walkthrough.includes(screen)?'v2':'v1';
-    return 'foldkeep.hints.'+version+'.'+encodeURIComponent(scope)+'.'+screen;
-  };
+  const key=(scope:string,screen:string)=>'foldkeep.hints.v1.'+encodeURIComponent(scope)+'.'+screen;
   return {
-    async resetWalkthrough(){
-      await Promise.all(walkthrough.map(async screen=>{
-        const id=key('demo',screen);
-        seen.delete(id);
-        await storage.removeItem(id).catch(()=>{});
-      }));
-    },
     async unseen(scope:string,screen:string) {
       const id=key(scope,screen);
       if(seen.has(id))return false;
       try {
-        if(await storage.getItem(id))seen.add(id);
+        if(await storage?.getItem(id))seen.add(id);
       } catch { /* Still offer help once during this session. */ }
       return !seen.has(id);
     },
@@ -31,7 +25,7 @@ export function hintHistory(storage:Storage) {
       const id=key(scope,screen);
       if(seen.has(id))return;
       seen.add(id);
-      void storage.setItem(id,'1').catch(()=>{});
+      void storage?.setItem(id,'1').catch(()=>{});
     },
   };
 }
