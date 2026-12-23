@@ -11,7 +11,7 @@ export type ScanState={
   stage:'choose'|'lens'|'review'|'details'|'saved';format:Card['format'];batch:boolean;later:boolean;
   count:number;queue:Card[];position:number;draft:Card|null;faces:Face[];index:number;
   photoTurns:number;both:boolean;pending:Pending|null;initialAlbum?:string;
-  retake:boolean;adding:boolean;addingBack?:boolean;deleting:boolean;originals:Face[]|null;
+  retake:boolean;adding:boolean;addingBack?:boolean;insideSlot?:1|2;newFold?:'folded'|'top';deleting:boolean;originals:Face[]|null;
   reviewBatch:boolean;reviewLater:boolean;
 };
 export const catalogId='foldkeep-albums-v1';
@@ -154,7 +154,7 @@ export class DraftBook {
       if(!local?.completed.some(c=>c.id===card.id))continue;
       // Preserve unfinished batch state, other cards and independently edited metadata.
       const completed=local.completed.map(c=>c.id===card.id
-        ? photosOnly?{...c,images:card.images,faceLabels:card.faceLabels}:{...card,images:c.images,faceLabels:c.faceLabels}:c);
+        ? photosOnly?{...c,format:card.format,images:card.images,faceLabels:card.faceLabels}:{...card,format:c.format,images:c.images,faceLabels:c.faceLabels}:c);
       const albums=new Map(local.albums.map(row=>[row[0],row]));
       for(const row of changes)albums.set(row[0],row);
       this.put(entry.id,{...local,completed,albums:[...albums.values()]});

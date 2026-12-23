@@ -1,3 +1,4 @@
+import {acceptFaces,canChooseFold,faceLabels,insideActions,savedFaces} from './scanFaces';
 import {sampleDrafts,draftError,draftLabel} from './sampleDrafts';
 import type {DraftRef} from './localDrafts';
 import {StatusBar} from 'expo-status-bar';
@@ -49,19 +50,6 @@ type Format = keyof typeof formats;
 // Instructional artwork is never a capture. Only an in-memory photo returned by
 // the camera or gallery and accepted on the confirmation screen can enter a face.
 type Picture = CapturedPhoto;
-
-function faceLabels(format:Format) {
-  if(format==='artwork')return ['Artwork'];
-  return ['Front',...(format==='folded'?['Inside left','Inside right']:
-    format==='top'?['Inside top','Inside bottom']:[]),'Back'];
-}
-
-function savedFaces(card:Card):Face[] {
-  const labels=card.faceLabels??faceLabels(card.format);
-  return card.images.map((original,i)=>({
-    original,label:labels[i]??'Page '+(i+1),extra:card.format==='artwork'?i>0:!!labels[i]?.startsWith('Insert '),turns:0,
-  }));
-}
 
 // A seeded artwork may remain on its own saved card. Only user photos are
 // eligible for rotation and crop, never the bundled instructional art.
@@ -236,6 +224,9 @@ export default function Scanner({
   const [pending,verify]=useState<Pending|null>(start?.pending??null);
   const [checking,check]=useState<0|1|null>(null);
   const [viewfinder,sizeFinder]=useState({width:0,height:0});
+  const [choosingFold,chooseFold]=useState(false);
+  const [newFold,setNewFold]=useState(start?.newFold);
+  const [insideSlot,setInsideSlot]=useState(start?.insideSlot);
   const [addingBack,setAddingBack] = useState(start?.addingBack??false);
   const [adding,setAdding] = useState(start?.adding??false);
   const [removing,setRemoving] = useState<number|null>(null);
@@ -268,11 +259,11 @@ export default function Scanner({
       return;
     }
     const state:ScanState={stage,format,batch,later,count,queue,position,draft,faces,index,photoTurns,both,pending,
-      initialAlbum,retake,adding,addingBack,deleting,originals,reviewBatch:reviewBatch.current,reviewLater:reviewLater.current};
+      initialAlbum,retake,adding,addingBack,insideSlot,newFold,deleting,originals,reviewBatch:reviewBatch.current,reviewLater:reviewLater.current};
     snapshot.current={schema:1,state,completed:finished.current,
       albums:backup([...finished.current,...queue,...(draft?[draft]:[])])};
     book.put(scanId,snapshot.current);
-  },[stage,format,batch,later,count,queue,position,draft,faces,index,photoTurns,both,pending,initialAlbum,retake,adding,addingBack,deleting,originals,scanId]);
+  },[stage,format,batch,later,count,queue,position,draft,faces,index,photoTurns,both,pending,initialAlbum,retake,adding,addingBack,insideSlot,newFold,deleting,originals,scanId]);
   const [accountScan,setAccountScan]=useState<Snapshot|null>(null);
   function requestAccount(scan:Snapshot){
     Keyboard.dismiss();
@@ -365,17 +356,26 @@ export default function Scanner({
     video.addEventListener('loadeddata',firstFrame);
     return ()=>video.removeEventListener('loadeddata',firstFrame);
   },[live]);
-  const labels = faceLabels(format);
+  const captureFormat=newFold??format;
+  const labels = faceLabels(captureFormat);
+  const canFold=canChooseFold(format,faces);
   const nextInsert=(art?'Detail ':'Insert ')+(Math.max(0,...faces.filter(f=>f.extra).map(f=>Number(f.label.split(' ')[1])))+1);
   const hasBack=faces[faces.length-1]?.label==='Back';
   const insertAt=faces.length-(hasBack?1:0);
-  const target=addingBack?'Back':adding?nextInsert:retake||originals?faces[index].label:labels[index];
+  const insideOptions=insideActions(captureFormat,faces);
+  function addInside({slot,index:position,both:pair}:typeof insideOptions[number],fold?:ScanState['newFold']) {
+    chooseFold(false);setNewFold(fold);
+    setIndex(position);setInsideSlot(slot);setAdding(true);setAddingBack(false);
+    setRetake(false);setRemoving(null);go('lens');setBoth(pair);
+  }
+  const target=insideSlot?labels[insideSlot]:addingBack?'Back':adding?nextInsert:retake||originals?faces[index].label:labels[index];
   const hint=insideHint(target);
   const foldSide=hint&&({left:'right',right:'left',top:'bottom',bottom:'top'} as const)[hint];
-  const offerPair=(hint==='left'||hint==='top')&&!retake&&!adding&&!originals;
+  const offerPair=(hint==='left'||hint==='top')&&!retake&&!originals&&
+    (!adding||insideSlot===1&&insideOptions.some(option=>option.both));
   const split=offerPair&&both;
-  const vertical=format==='top';
-  const keepOrientation=art||format==='postcard'||split||hint==='left'||hint==='right';
+  const vertical=captureFormat==='top';
+  const keepOrientation=art||captureFormat==='postcard'||split||hint==='left'||hint==='right';
   const patchFace=(i:number,patch:Partial<Face>)=>setFaces(old=>old.map((f,j)=>i===j?{...f,...patch}:f));
   function reorder(i:number,offset:number) {
     const next=faces.slice();
@@ -401,7 +401,7 @@ export default function Scanner({
     setFaces([]);
     setOriginals(null);
     setDiscard(null);
-    setAdding(false);setAddingBack(false);
+    setAdding(false);setAddingBack(false);setInsideSlot(undefined);setNewFold(undefined);chooseFold(false);
     setRemoving(null);
     setDraft(null);
     setRetake(false);
@@ -410,7 +410,7 @@ export default function Scanner({
   function cancelReplacement() {
     // The existing face stays available to undo until capture accepts a replacement.
     if(originals){setFaces(originals);setOriginals(null);}
-    setAdding(false);setAddingBack(false);
+    setAdding(false);setAddingBack(false);setInsideSlot(undefined);setNewFold(undefined);chooseFold(false);
     setRetake(false);
     setDeleting(false);
     go('review');
@@ -447,6 +447,7 @@ export default function Scanner({
   }
   function back() {
     if (lock.current) return;
+    if(choosingFold){chooseFold(false);return;}
     if(accountScan){setAccountScan(null);return;}
     if(checking!==null){check(null);return;}
     if(discard){setDiscard(null);return;}
@@ -501,16 +502,16 @@ export default function Scanner({
   function review() {
     setIndex(0);
     setOriginals(null);
-    setAdding(false);setAddingBack(false);
+    setAdding(false);setAddingBack(false);setInsideSlot(undefined);setNewFold(undefined);chooseFold(false);
     const now = new Date();
     setDraft(
       (old) =>
-        old ?? {
+        old ? {...old,format:captureFormat} : {
           id: 'draft',
           sender: '',
           ...(art&&albums.childAlbums&&albums.filter?.length===1?{artistId:albums.filter[0],artist:albums.childName(albums.filter[0])}:{}),
           title: art?'':format==='invitation'?'Invitation':formats[format],
-          format,
+          format:captureFormat,
           images: [],
           date: new Date(+now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
           sent: false,
@@ -527,13 +528,14 @@ export default function Scanner({
   }
   const acceptPhoto = (edit=pending?.edit) => {
     if(lock.current||!pending?.confirmed||(split&&!pending.pair))return;
-    const next=faces.slice();
-    const face={original:pending.original,edit,turns:photoTurns,label:target,extra:(adding&&!addingBack)||((retake||!!originals)&&faces[index].extra)};
-    if(split&&pending.pair) {
-      next[index]={...face,edit:pending.pair[0]};
-      next[index+1]={...face,label:labels[index+1],edit:pending.pair[1]};
-    } else if(adding)next.splice(index,0,face);
-    else next[index]=face;
+    const face:Face={original:pending.original,edit,turns:photoTurns,label:target,
+      extra:adding?!addingBack&&!insideSlot:!!(retake||originals)&&faces[index].extra};
+    const captured=split&&pending.pair?[
+      {...face,edit:pending.pair[0]},
+      {...face,label:labels[2],edit:pending.pair[1]},
+    ]:[face];
+    const next=acceptFaces(faces,index,adding,captured);
+    if(newFold)setFormat(newFold);
     setBoth(false);
     setFaces(next);
     setDeleting(false);
@@ -644,9 +646,9 @@ export default function Scanner({
         committed[i] = await processPhoto(uri, faces[i].turns);
       }
       if(existing) {
-        // Replace only the images on this same record. Never rebuild names,
+        // Replace only the scan layout and images on this same record. Never rebuild names,
         // dates, album memberships or thank-you state from a scan edit.
-        const updated={...existing,images:committed,faceLabels:faces.map(f=>f.label)};
+        const updated={...existing,format,images:committed,faceLabels:faces.map(f=>f.label)};
         book.updatePhotos(updated);
         onSave(updated);
         onClose();
@@ -756,20 +758,20 @@ export default function Scanner({
     const compact=width>height;
     const angle=photoTurns*90+'deg';
     const availableW=viewfinder.width-24, availableH=viewfinder.height-24;
-    const wide=(vertical||format==='postcard')&&!target.startsWith('Insert ');
+    const wide=(vertical||captureFormat==='postcard')&&!target.startsWith('Insert ');
     const exampleW=Math.max(1,Math.min(
       availableW/(split&&!vertical?2:1),
-      availableH*(format==='postcard'&&wide?1.5:wide?4/3:3/4)/(split&&vertical?2:1),
+      availableH*(captureFormat==='postcard'&&wide?1.5:wide?4/3:3/4)/(split&&vertical?2:1),
       width*(wide?.85:.72),
     ));
-    const frameAspect=format==='postcard'&&wide?1.5:split?(vertical?.66:1.5):.75;
+    const frameAspect=captureFormat==='postcard'&&wide?1.5:split?(vertical?.66:1.5):.75;
     const frameWidth=Math.max(1,Math.min(availableW*.94,availableH*frameAspect*.94));
     const pageW=Math.max(1,viewfinder.width/(vertical?1:2)-10);
     const pageH=Math.max(1,viewfinder.height/(vertical?2:1)-42);
     const instruction=vertical?'Hold your phone upright (portrait).':
       compact?'Keep your phone sideways (landscape).':'Turn your phone sideways (landscape).';
     const progress=(split?'Both inside pages':target)+' · '+(split?'2–3':index+1)+' of '+
-      (adding?faces.length+1:retake||originals?faces.length:labels.length)+(batch?' · '+(progressText||(defer?'0 queued':'0 saved')):'');
+      (adding?faces.length+(split?2:1):retake||originals?faces.length:labels.length)+(batch?' · '+(progressText||(defer?'0 queued':'0 saved')):'');
     const showRotate=<Pressable accessibilityRole="button" disabled={busy} accessibilityLabel="Rotate 90°"
       onPress={rotatePhoto} style={s.rotateControl}>
       <Ionicons name="refresh-outline" size={21} color={colors.ink}/>
@@ -831,7 +833,7 @@ export default function Scanner({
               />
               <View style={{flexDirection:vertical?'column':'row',gap:2}}>
                 {art?<Image source={images.rainbow} contentFit="contain" style={{width:exampleW,aspectRatio:1.5}}/>:(split?labels.slice(1,3):[target]).map(label=>
-                  <GuideExample key={label} width={exampleW} label={label} wide={wide} photo={format==='photo'} postcard={format==='postcard'&&wide}/>)}
+                  <GuideExample key={label} width={exampleW} label={label} wide={wide} photo={captureFormat==='photo'} postcard={captureFormat==='postcard'&&wide}/>)}
               </View>
             </>
           )}
@@ -1136,7 +1138,29 @@ export default function Scanner({
                 </View>
               ))}
             </View>
-            {(!existing||art||!hasBack)&&<View style={s.pageActions}>
+            {choosingFold&&canFold?<View style={s.pageActions}>
+              <Text style={s.small}>How does the card open?</Text>
+              {(['folded','top'] as const).map(fold=>(
+                <Pressable key={fold} accessibilityRole="button" disabled={busy} style={s.addPage}
+                  onPress={()=>addInside(insideActions(fold,faces)[0],fold)}>
+                  <Text style={[s.small,{color:accent()}]}>{fold==='folded'?'Side fold · left and right':'Top fold · top and bottom'}</Text>
+                </Pressable>
+              ))}
+              <Pressable accessibilityRole="button" style={s.addPage} onPress={()=>chooseFold(false)}>
+                <Text style={s.small}>Keep current format</Text>
+              </Pressable>
+            </View>:(!existing||art||!hasBack||canFold||insideOptions.length>0)&&<View style={s.pageActions}>
+              {canFold&&<Pressable accessibilityRole="button" disabled={busy} style={s.addPage} onPress={()=>chooseFold(true)}>
+                <Ionicons name="add" size={17} color={accent()}/>
+                <Text style={[s.small,{color:accent()}]}>Add inside pages</Text>
+              </Pressable>}
+              {insideOptions.map(action=>(
+                <Pressable key={action.title} accessibilityRole="button" accessibilityLabel={action.title}
+                  disabled={busy} style={s.addPage} onPress={()=>addInside(action)}>
+                  <Ionicons name="add" size={17} color={accent()}/>
+                  <Text style={[s.small,{color:accent()}]}>{action.title}</Text>
+                </Pressable>
+              ))}
               {!art&&!hasBack&&<Pressable accessibilityRole="button" disabled={busy} style={s.addPage} onPress={()=>{
                 setIndex(faces.length);setAdding(true);setAddingBack(true);setRetake(false);setRemoving(null);go('lens');
               }}>

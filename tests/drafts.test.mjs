@@ -147,7 +147,7 @@ test('failed album catalog is not writable before a successful retry',async()=>{
   assert.equal(book.entries.get(row.id).version,4);
 });
 
-test('artwork, extra views, edits and child dates survive a fresh Worker client',async t=>{
+async function localTransport(t){
   const {draftWorker}=await import('../api/tests/draft-worker.mjs');
   const {mf}=await draftWorker();
   t.after(()=>mf.dispose());
@@ -159,6 +159,11 @@ test('artwork, extra views, edits and child dates survive a fresh Worker client'
     if(!response.ok)throw new ApiError(response.status);
     return image&&method==='GET'?response.arrayBuffer():response.json();
   };
+  return request;
+}
+
+test('artwork, extra views, edits and child dates survive a fresh Worker client',async t=>{
+  const request=await localTransport(t);
   const book=new DraftBook(id,request);
   const piece={...card,format:'artwork',artistId:'child-one',artist:'First',medium:'Crayon',date:'2026-03-04',
     images:[{...photo,width:1536,height:1024,uri:'data:image/jpeg;base64,'+readFileSync(new URL('../assets/fold/rainbow.jpg',import.meta.url)).toString('base64')},photo],
@@ -210,4 +215,25 @@ test('temporary catalog read failure recovers without a restart or replaying wri
   assert.equal(reads,2);
   assert.equal(book.catalogReady,true);
   assert.deepEqual(book.takeIncoming().snapshots,[data]);
+});
+
+test('scan edits persist the new fold and faces across details changes and a cold reopen',async t=>{
+  const request=await localTransport(t);
+  const key=id(),book=new DraftBook(id,request);
+  const front={...card,format:'photo',faceLabels:['Front'],gift:'Flowers'};
+  const batch=snapshot();
+  book.put(key,{...batch,completed:[front]});
+  assert.equal(await book.confirm(key),true);
+  const scans={format:'top',images:[photo,{...photo,width:600},{...photo,width:601}],
+    faceLabels:['Front','Inside top','Inside bottom']};
+  book.updatePhotos({...front,...scans,gift:'stale'});
+  assert.equal(await book.confirm(key),true);
+  assert.equal(book.entries.get(key).local.completed[0].gift,front.gift);
+  book.updateSaved({...front,title:'Renamed'});
+  assert.equal(await book.confirm(key),true);
+  const fresh=new DraftBook(id,request);
+  await fresh.list();
+  const restored=await fresh.open(key);
+  assert.deepEqual(restored.completed,[{...front,...scans,title:'Renamed'}]);
+  assert.deepEqual(restored.state,batch.state);
 });

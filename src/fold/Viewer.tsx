@@ -1,3 +1,4 @@
+import {hasInsideSpread} from './scanFaces';
 import {HintTarget} from './Hints';
 import {byline} from './artwork';
 import {EdgeBack} from './EdgeBack';
@@ -134,7 +135,7 @@ export default function Viewer({
     single = card.images.length===1,
     hasBack = card.faceLabels ? card.faceLabels[card.images.length-1]==='Back'
       : !single && !((top||card.format==='folded')&&card.images.length===3),
-    folded = (top||card.format==='folded')&&card.images.length>=3,
+    folded = hasInsideSpread(card),
     two = hasBack && card.images.length === 2,
     multiple = !two && (!hasBack||card.images.length!==4||card.format==='invitation'||!!card.faceLabels?.some(l=>l.startsWith('Insert '))),
     last = multiple ? card.images.length-1 : 3,

@@ -209,7 +209,7 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
     }
   },[admin,name]);
   const latestView=cards.find(c=>c.id===viewing?.id);
-  const viewedCard=viewing&&editing?{...viewing,faceLabels:latestView?.faceLabels??viewing.faceLabels,images:latestView?.images??viewing.images}:latestView??viewing;
+  const viewedCard=viewing&&editing?{...viewing,format:latestView?.format??viewing.format,faceLabels:latestView?.faceLabels??viewing.faceLabels,images:latestView?.images??viewing.images}:latestView??viewing;
   const closeEditor = () => {
     setEditing(null);
     setReturnViewer(false);

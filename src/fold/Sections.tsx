@@ -572,7 +572,7 @@ function Details({ data, cards, route, update }: Props) {
   // Scan replacements commit separately. Keep unsaved metadata, but never
   // overwrite a newly saved photo with a stale copy from this form.
   const current=cards.find(c=>c.id===draftCard.id)??draftCard;
-  const card={...draftCard,images:current.images,faceLabels:current.faceLabels};
+  const card={...draftCard,format:current.format,images:current.images,faceLabels:current.faceLabels};
   const [invalid, setInvalid] = useState(false);
   const save = (draft = false) => {
     if (!validDate(card.date)) { setInvalid(true); return; }
