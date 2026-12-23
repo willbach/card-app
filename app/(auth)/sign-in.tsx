@@ -1,11 +1,12 @@
-import {activateWithDemoScan,holdDemoScan,readDemoScan,subscribeDemoScan} from '../../src/fold/demoScan';
+import {sampleDrafts,draftLabel,draftError} from '../../src/fold/sampleDrafts';
+import {activateWithDemoScan,holdDemoScan,readEditableScan,readDemoScan,subscribeDemoScan} from '../../src/fold/demoScan';
 import {withPromotion} from '../../src/fold/promotions';
 import {signInMessage} from '../../src/lib/userErrors';
 import {EdgeBack} from '../../src/fold/EdgeBack';
 import {activateWithAlbumChoice,albumReturnUrl,type FinalStep} from '../../src/fold/tourMessage';
 import Onboarding from '../../src/fold/Onboarding';
 import React, { useState, useCallback } from 'react';
-import { Alert, View, Text, StyleSheet, TextInput, Pressable, ScrollView, ActivityIndicator, Platform, Image } from 'react-native';
+import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, ActivityIndicator, Platform, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useSignInWithApple, useClerk, useSSO, useSignIn, useSignUp } from '@clerk/clerk-expo';
@@ -109,15 +110,22 @@ function AccountScreen({final,previous}:{final?:FinalStep;previous?:()=>void}) {
     setShowEmailInput(false);
     setPassword('');setCode('');setVerifying(false);setError(null);
   },[scan]);
-  const discardScan=()=>{
-    if(Platform.OS==='web'){
-      if(window.confirm('Discard this unsaved scan?'))holdDemoScan();
-      return;
-    }
-    Alert.alert('Discard this unsaved scan?', 'You’ll lose the photos and details.',[
-      {text:'Keep scan',style:'cancel'},
-      {text:'Discard',style:'destructive',onPress:()=>holdDemoScan()},
-    ]);
+  const openDemo=()=>{
+    setMode('register');
+    setShowEmailInput(false);
+    setPassword('');setCode('');setVerifying(false);setUsePassword(false);setError(null);
+    router.push('/demo');
+  };
+  const returnWithDraft=async()=>{
+    const draft=readEditableScan();
+    if(isLoading||!draft)return;
+    setIsLoading(true);
+    try{
+      await sampleDrafts.save(draft);
+      holdDemoScan();
+      openDemo();
+    }catch{setError(draftError);}
+    finally{setIsLoading(false);}
   };
   const back=()=>{
     if(isLoading)return true;
@@ -133,7 +141,7 @@ function AccountScreen({final,previous}:{final?:FinalStep;previous?:()=>void}) {
       }
       return true;
     }
-    if(scan){discardScan();return true;}
+    if(scan){void returnWithDraft();return true;}
     if(!previous)return false;
     previous();
     return true;
@@ -326,14 +334,9 @@ function AccountScreen({final,previous}:{final?:FinalStep;previous?:()=>void}) {
               {Platform.OS==='web' && <View nativeID="clerk-captcha"/>}
             </View>
 
-            {scan?<Pressable accessibilityRole="button" disabled={isLoading} onPress={discardScan}>
-              <Text style={[styles.footerLink,{textAlign:'center',padding:12}]}>Discard unsaved scan</Text>
-            </Pressable>:<Pressable accessibilityRole="button" disabled={isLoading} onPress={()=>{
-              setMode('register');
-              setShowEmailInput(false);
-              setPassword('');setCode('');setVerifying(false);setUsePassword(false);setError(null);
-              router.push('/demo');
-            }}>
+            {scan?<Pressable accessibilityRole="button" disabled={isLoading} onPress={returnWithDraft}>
+              <Text style={[styles.footerLink,{textAlign:'center',padding:12}]}>{draftLabel}</Text>
+            </Pressable>:<Pressable accessibilityRole="button" disabled={isLoading} onPress={openDemo}>
               <Text style={[styles.footerLink,{textAlign:'center',padding:12}]}>Explore the sample collection</Text>
             </Pressable>}
             <View style={styles.termsSection}>

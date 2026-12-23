@@ -5,7 +5,7 @@ import {Image,type ImageSource} from 'expo-image';
 import Svg,{Line,Path,Polygon} from 'react-native-svg';
 import {Ionicons} from '@expo/vector-icons';
 import {detect,rectify,valid,type DetectionInfo,type FoldHint} from './cropEngine';
-import {contains,insideHint,orient,resize,translate,sharedFold,nearestEdge,rotateOutline,validOutline} from './cropGeometry';
+import {contains,insideHint,orient,resize,translate,detectSpread,nearestEdge,rotateOutline,validOutline} from './cropGeometry';
 import {fromPages,splitCorners,type Guide} from './Crease';
 import {pixels,encode} from './cropPixels';
 import {colors,fonts} from './shared';
@@ -63,19 +63,10 @@ export async function detectInside(original:ImageSourcePropType,turns:number,hin
   if(crease&&edges)return cropPhoto(original,turns,edges);
 }
 
-export async function detectPair(original:CapturedPhoto,turns:number,top:boolean):Promise<Guide|undefined> {
+export async function detectPair(original:CapturedPhoto,turns:number,top:boolean,autoRotate=true) {
   const small=await pixels(original,450);
-  const view=orient(small.data,small.width,small.height,turns);
-  const page=(side:FoldHint)=>{
-    const info:DetectionInfo={};
-    const corners=detect(view.data,view.width,view.height,side,info);
-    return info.crease&&corners&&valid(corners)?corners:undefined;
-  };
-  const first=page(top?'top':'left'),second=page(top?'bottom':'right');
-  if(!first||!second)return;
-  const pair=sharedFold(first,second,top);
-  if(!pair||!pair.every(valid))return;
-  return fromPages(pair,top);
+  const match=detectSpread(small,turns,top,autoRotate);
+  if(match)return {guide:fromPages(match.pair,top),turns:match.turns};
 }
 
 export async function cropPair(original:CapturedPhoto,turns:number,top:boolean,guide:Guide):Promise<[CropEdit,CropEdit]>{

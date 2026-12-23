@@ -23,12 +23,20 @@ export function experiment(storage:Storage,uuid:()=>string,send:Send,preview:boo
     return raw?JSON.parse(raw):null;
   }
   const save=(state:State)=>storage.setItem(key,JSON.stringify(state));
+  const variant=(state:State)=>parseInt(state.id[0],16)<8?'A' as const:'B' as const;
+  // Read an existing assignment without enrolling a visitor or logging an exposure.
+  function assignment(){
+    return queue(async()=>{
+      const state=await read();
+      return state?variant(state):undefined;
+    }).catch(()=>undefined);
+  }
   function start(){
     return queue(async()=>{
       if(await storage.getItem(seen))return 'returning' as const;
       const state=await read()??{id:uuid()};
       await save(state);
-      return parseInt(state.id[0],16)<8?'A' as const:'B' as const;
+      return variant(state);
     });
   }
   function sync(shown=false,account?:{id:string;token:()=>Promise<string|null>}){
@@ -59,5 +67,5 @@ export function experiment(storage:Storage,uuid:()=>string,send:Send,preview:boo
     await storage.removeItem(key);
     await storage.removeItem(seen);
   });
-  return {start,sync,finish,reset};
+  return {start,assignment,sync,finish,reset};
 }

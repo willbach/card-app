@@ -1,12 +1,24 @@
 type Storage = {
+  removeItem(key:string): Promise<void>;
   getItem(key:string): Promise<string|null>;
   setItem(key:string,value:string): Promise<void>;
 };
 
 export function hintHistory(storage:Storage) {
   const seen=new Set<string>();
-  const key=(scope:string,screen:string)=>'foldkeep.hints.v1.'+encodeURIComponent(scope)+'.'+screen;
+  const walkthrough=['sample','turned','demoAdd'];
+  const key=(scope:string,screen:string)=>{
+    const version=scope==='demo'&&walkthrough.includes(screen)?'v2':'v1';
+    return 'foldkeep.hints.'+version+'.'+encodeURIComponent(scope)+'.'+screen;
+  };
   return {
+    async resetWalkthrough(){
+      await Promise.all(walkthrough.map(async screen=>{
+        const id=key('demo',screen);
+        seen.delete(id);
+        await storage.removeItem(id).catch(()=>{});
+      }));
+    },
     async unseen(scope:string,screen:string) {
       const id=key(scope,screen);
       if(seen.has(id))return false;

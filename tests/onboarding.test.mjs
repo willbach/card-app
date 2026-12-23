@@ -117,3 +117,19 @@ test('opening the example invokes only the reader, without completing onboarding
   receiveTourMessage('sample:other',props);
   assert.deepEqual(events,['reader']);
 });
+
+test('sample hints can read the original tour after the account step without enrolling or tracking',async()=>{
+  for(const [bit,variant] of [['1','A'],['e','B']]){
+    const {make,events,data}=fixture();
+    const flow=make(bit);
+    assert.equal(await flow.assignment(),undefined);
+    assert.equal(data.size,0);
+    await flow.start();
+    await flow.finish();
+    const reopened=make('0');
+    assert.equal(await reopened.start(),'returning');
+    assert.equal(await reopened.assignment(),variant);
+    assert.equal(await make('0',true).assignment(),undefined);
+    assert.deepEqual(events,[]);
+  }
+});

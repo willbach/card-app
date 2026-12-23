@@ -1,4 +1,4 @@
-import type {Point} from './cropEngine';
+import engine,{type Point,type FoldHint,type DetectionInfo} from './cropEngine.js';
 
 export function insideHint(label:string) {
   switch(label) {
@@ -130,4 +130,22 @@ export function fitCrease(frame:Point[],ends:Point[]|undefined,top:boolean) {
     const t = fraction < .05 || fraction > .95 ? .5 : fraction;
     return {x:start.x+t*dx,y:start.y+t*dy};
   })};
+}
+
+// Prefer the captured direction. A sideways fold must pass both page checks.
+export function detectSpread(image:{data:Uint8ClampedArray;width:number;height:number},turns:number,top:boolean,autoRotate=true){
+  for(const angle of autoRotate?[turns,(turns+1)%4]:[turns]){
+    const view=orient(image.data,image.width,image.height,angle);
+    const page=(side:FoldHint)=>{
+      const info:DetectionInfo={};
+      const corners=engine.detect(view.data,view.width,view.height,side,info);
+      return info.crease&&corners&&engine.valid(corners)?corners:undefined;
+    };
+    const first=page(top?'top':'left');
+    if(!first)continue;
+    const second=page(top?'bottom':'right');
+    if(!second)continue;
+    const pair=sharedFold(first,second,top);
+    if(pair&&pair.every(engine.valid))return {pair,turns:angle};
+  }
 }

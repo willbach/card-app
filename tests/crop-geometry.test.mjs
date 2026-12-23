@@ -2,7 +2,7 @@ import engine from '../src/fold/cropEngine.js';
 // Run with Node 22.18+ using node --test tests/crop-geometry.test.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fitCrease, orient, resize, translate, nearestEdge, rotateOutline, validOutline} from '../src/fold/cropGeometry.ts';
+import {detectSpread, fitCrease, orient, resize, translate, nearestEdge, rotateOutline, validOutline} from '../src/fold/cropGeometry.ts';
 
 const original=[{x:.15,y:.09},{x:.85,y:.16},{x:.76,y:.87},{x:.09,y:.75}];
 const width=420,height=300;
@@ -145,5 +145,24 @@ test('whole-spread crops keep both crease endpoints on the selected edges',()=>{
     });
     const reopened=fitCrease(original,guide.ends,top);
     reopened.ends.forEach((p,i)=>{close(p.x,guide.ends[i].x);close(p.y,guide.ends[i].y)});
+  }
+});
+
+test('full spreads turn once only when the perpendicular crease is detected',()=>{
+  const data=new Uint8ClampedArray(width*height*4);
+  const photo={data,width,height};
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const inside=x>20&&x<width-20&&y>20&&y<height-20;
+    const c=inside?238:35;
+    data.set([c,c,c,255],4*(y*width+x));
+  }
+  assert.equal(detectSpread(photo,0,false),undefined);
+  for(let y=21;y<height-20;y++)for(let x=209;x<=211;x++)data.set([85,85,85,255],4*(y*width+x));
+  const rotated=orient(data,width,height,1);
+  for(const top of [false,true]){
+    const upright=top?rotated:photo, sideways=top?photo:rotated;
+    assert.equal(detectSpread(upright,0,top)?.turns,0);
+    assert.equal(detectSpread(sideways,0,top)?.turns,1);
+    assert.equal(detectSpread(sideways,0,top,false),undefined);
   }
 });

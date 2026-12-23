@@ -8,6 +8,7 @@ import {useAndroidBack} from './useAndroidBack';
 import {colors,fonts} from './shared';
 import {accent} from './preferences';
 import {useBook} from './Drafts';
+import {tracking} from '../lib/tourTracking';
 import {hintHistory,spotlight} from './hintState';
 
 const tips={
@@ -27,12 +28,15 @@ const tips={
 type Screen=keyof typeof tips;
 const history=hintHistory(AsyncStorage);
 export function useSampleWalkthrough(demo:boolean){
+  const skipSwipe=useRef(false);
   const [turned,setTurned]=useState<boolean|null>(null);
   useEffect(()=>{
     if(!demo)return;
     let active=true;
-    void history.unseen('demo','turned').then(unseen=>{
-      if(active)setTurned(current=>current??!unseen);
+    void Promise.all([tracking.assignment(),history.unseen('demo','turned')]).then(([variant,unseen])=>{
+      if(!active)return;
+      skipSwipe.current=variant==='A';
+      setTurned(current=>current??(skipSwipe.current||!unseen));
     });
     return ()=>{active=false;};
   },[demo]);
@@ -40,7 +44,14 @@ export function useSampleWalkthrough(demo:boolean){
     history.shown('demo','turned');
     setTurned(true);
   },[]);
-  return {turned,complete};
+  const [replays,setReplays]=useState(0);
+  const replay=useCallback(async()=>{
+    setTurned(null);
+    await history.resetWalkthrough();
+    setReplays(count=>count+1);
+    setTurned(skipSwipe.current);
+  },[]);
+  return {turned,complete,replay,replays};
 }
 type Target={screen:Screen;view:View;message?:string;direct?:boolean};
 type Register=(target:Target|null)=>void;

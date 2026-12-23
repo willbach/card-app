@@ -1,3 +1,5 @@
+import {sampleDrafts,draftError,draftLabel} from './sampleDrafts';
+import type {DraftRef} from './localDrafts';
 import {StatusBar} from 'expo-status-bar';
 import {HintTarget} from './Hints';
 import type {AlbumBackup} from './Covers';
@@ -189,7 +191,7 @@ export default function Scanner({
   suspended=false, resumeId,saveExit,guestSave,
 }: {
   setBackground:(color:string)=>void;
-  guestSave?:(scan:Snapshot)=>void;
+  guestSave?:(scan:Snapshot,draft:DraftRef)=>void;
   resumeId?:string;saveExit?:(cloud:boolean)=>void;
   existing?:Card;
   initialAlbum?:string;
@@ -271,19 +273,29 @@ export default function Scanner({
       albums:backup([...finished.current,...queue,...(draft?[draft]:[])])};
     book.put(scanId,snapshot.current);
   },[stage,format,batch,later,count,queue,position,draft,faces,index,photoTurns,both,pending,initialAlbum,retake,adding,addingBack,deleting,originals,scanId]);
+  const [accountScan,setAccountScan]=useState<Snapshot|null>(null);
   function requestAccount(scan:Snapshot){
     Keyboard.dismiss();
     setDiscard(null);
-    const message='Create an account or sign in to save this scan to your private collection. Your photos stay on this device until you sign in.';
-    const proceed=()=>guestSave?.(scan);
-    if(Platform.OS==='web'){
-      if(window.confirm(message))proceed();
-      return;
+    setDraftFailure(false);
+    setAccountScan(scan);
+  }
+  const [draftFailure,setDraftFailure]=useState(false);
+  async function saveLocal(){
+    if(!snapshot.current||lock.current||leaving.current)return;
+    lock.current=true;
+    setPausing(true);
+    setDraftFailure(false);
+    try{
+      await sampleDrafts.save({id:scanId,data:snapshot.current});
+      leaving.current=true;
+      void book.remove(scanId);
+      if(saveExit)saveExit(false);else onClose();
+    }catch{
+      lock.current=false;
+      setPausing(false);
+      setDraftFailure(true);
     }
-    Alert.alert('Save your scan',message,[
-      {text:'Keep editing',style:'cancel'},
-      {text:'Continue to account',onPress:proceed},
-    ]);
   }
   async function pause(){
     if(lock.current||leaving.current)return;
@@ -313,8 +325,27 @@ export default function Scanner({
     onClose();
   }
   const strip=!existing&&<>
-    <SaveStrip id={scanId} exit={pause} busy={busy||pausing}/>
-    {pausing&&<Modal transparent visible onRequestClose={()=>{}}>
+    {accountScan&&<Modal transparent visible animationType="fade" onRequestClose={()=>{if(!pausing)setAccountScan(null);}}>
+      <View style={[s.confirm,{backgroundColor:'#34271CAD'}]}>
+        <ScrollView style={{flexGrow:0,width:'100%',maxWidth:420,maxHeight:'90%',borderRadius:22,backgroundColor:colors.paper}}
+          contentContainerStyle={{padding:22,gap:14}} accessibilityViewIsModal>
+          <Text style={s.title}>Save your scan</Text>
+          <Text style={[s.text,{textAlign:'center'}]}>Create an account or sign in to save to your collection. Or keep a draft on this device.</Text>
+          <Pressable accessibilityRole="button" style={[filled(),{padding:14,borderRadius:32}]} disabled={pausing} onPress={()=>{if(snapshot.current){setAccountScan(null);guestSave?.(accountScan,{id:scanId,data:snapshot.current});}}}>
+            <Text style={[s.buttonLabel,{textAlign:"center"}]}>Create an account to save</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={pausing} style={[s.outline,{padding:12,borderRadius:28,borderColor:accent()}]} onPress={saveLocal}>
+            <Text style={[s.text,{textAlign:'center',color:accent()}]}>{pausing?'Saving draft…':draftLabel}</Text>
+          </Pressable>
+          {draftFailure&&<Text accessibilityRole="alert" style={s.text}>{draftError}</Text>}
+          <Pressable accessibilityRole="button" disabled={pausing} onPress={()=>setAccountScan(null)} style={{paddingVertical:10}}>
+            <Text style={[s.text,{textAlign:'center',color:accent()}]}>Keep editing</Text>
+          </Pressable>
+        </ScrollView>
+      </View>
+    </Modal>}
+    <SaveStrip guest={!!guestSave} id={scanId} exit={pause} busy={busy||pausing}/>
+    {pausing&&!accountScan&&<Modal transparent visible onRequestClose={()=>{}}>
       <View style={[s.confirm,{backgroundColor:'#34271CAD'}]}>
         <View style={[s.paused,{alignItems:'center',padding:24}]}>
           <ActivityIndicator color={accent()}/>
@@ -416,6 +447,7 @@ export default function Scanner({
   }
   function back() {
     if (lock.current) return;
+    if(accountScan){setAccountScan(null);return;}
     if(checking!==null){check(null);return;}
     if(discard){setDiscard(null);return;}
     if(removing!==null){setRemoving(null);return;}
@@ -511,12 +543,16 @@ export default function Scanner({
       review();
     } else setIndex(index + (split?2:1));
   };
-  async function inspect(original:Picture,turns:number) {
+  async function inspect(original:Picture,turns:number,autoRotate=true) {
     setReady(false);
     setLive(false);
     if(split) {
-      let suggestion;
-      try {suggestion=await detectPair(original,turns,vertical);} catch {suggestion=undefined;}
+      const match=await detectPair(original,turns,vertical,autoRotate).catch(()=>undefined);
+      if(match&&match.turns!==turns){
+        setPhotoTurns(match.turns);
+        setNotice('Rotated 90° to match the fold. Check the crease before splitting.');
+      }
+      const suggestion=match?.guide;
       verify({original,suggestion,guide:suggestion??centered(vertical),confirmed:false,automatic:!!suggestion});
       return;
     }
@@ -548,7 +584,7 @@ export default function Scanner({
       verify({original:pending.original,confirmed:false,automatic:false});
       lock.current=true;
       setBusy(true);
-      try {await inspect(pending.original,next);}
+      try {await inspect(pending.original,next,false);}
       finally {lock.current=false;setBusy(false);}
       return;
     }

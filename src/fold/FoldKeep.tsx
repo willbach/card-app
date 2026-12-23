@@ -180,7 +180,7 @@ export default function FoldKeep({ start = "home",scope, session, sample }: { st
 function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:string;session?:string;start?:string;demoTab?:string;exit?:(scan:boolean)=>void}) {
   const admin=useAdminTools();
   const guest=!!demoTab&&!admin;
-  const {turned,complete}=useSampleWalkthrough(!!demoTab);
+  const {turned,complete,replay,replays}=useSampleWalkthrough(!!demoTab);
   const [teaching,setTeaching]=useState(false);
   const [preview,setPreview]=useState('');
   const [scanBackground,setScanBackground]=useState('');
@@ -279,23 +279,30 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
       <HintLayer scope={demoTab?'demo':scope} startScan={()=>route('scan')}
         screen={hintScreen}>
       <SafeAreaView style={[s.safe,!!scanBackground&&{backgroundColor:scanBackground}]}>
-      {exit&&name!=='scan'&&<Pressable style={[s.banner,{minHeight:44}]}
-        accessibilityRole="button" accessibilityLabel={guest?"Exit demo to create your account":"Exit demo"} onPress={()=>exit(false)}>
-        <Text style={s.label}>Sample collection</Text><Text style={[s.label,{color:color(),textAlign:'center'}]}>{guest?'Exit demo to create your account':'Exit demo'}</Text>
-      </Pressable>}
+      {exit&&name!=='scan'&&<View style={s.banner}>
+        <View style={{flexDirection:'row',alignItems:'center',gap:16,flexWrap:'wrap',justifyContent:'center'}}>
+          <Text style={s.label}>Sample collection</Text>
+          {name==='home'&&showBase&&<Pressable accessibilityRole="button" disabled={turned===null} onPress={replay} hitSlop={6}>
+            <Text style={[s.label,{color:color(),textDecorationLine:'underline'}]}>Replay tips</Text>
+          </Pressable>}
+        </View>
+        <Pressable accessibilityRole="button" onPress={()=>exit(false)} style={{paddingTop:7}}>
+          <Text style={[s.label,{color:color(),textAlign:'center'}]}>{guest?'Exit demo to create your account':'Exit demo'}</Text>
+        </Pressable>
+      </View>}
       <EdgeBack enabled={showBase&&(name!=='home'||!!exit)}
         back={()=>name==='home'?exit?.(false):route('home')}
         style={[s.container,name==='scan'&&{maxWidth:960},!showBase&&{display:'none'}]}>
         <View style={{flex:1}}>
-          {name==='home' ? <Home cards={cards} route={route} shelf={!demoTab&&<DraftShelf
+          {name==='home' ? <Home key={replays} cards={cards} route={route} shelf={(!demoTab||guest)&&<DraftShelf guest={guest}
             resume={(id,album)=>{setDraftId(id);setScreen({name:'scan',data:album});}}/>}/> :
             name==='sending' ? <Sending cards={cards} back={()=>route('home')}/> :
-            name==='scan' ? <Scanner setBackground={setScanBackground} resumeId={draftId} guestSave={guest&&exit?scan=>{
-                holdDemoScan(scan);
+            name==='scan' ? <Scanner setBackground={setScanBackground} resumeId={draftId} guestSave={guest&&exit?(scan,draft)=>{
+                holdDemoScan(scan,draft);
                 exit(true);
               }:undefined} saveExit={cloud=>{
                 route('home');
-                setToast(cloud?'Scan progress saved':'Scan progress saved for this session only');
+                setToast(guest?'Draft saved on this device':cloud?'Scan progress saved':'Scan progress saved for this session only');
               }} cards={cards} route={route} initialAlbum={typeof data==='string'&&data!=='Other'?data:undefined}
               suspended={!!viewing||!!editing||!!scanCard} onClose={()=>typeof data==='string'?route('albums',data):route('home')} onSave={update} /> :
               <Sections key={name+':'+(typeof data==='string'?data:data?.id??'')} name={name} data={data} cards={cards} route={route} update={update} />}

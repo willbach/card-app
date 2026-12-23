@@ -37,3 +37,19 @@ test('spotlight follows safe areas, centered tablet content and smaller screens'
   assert.equal(spotlight(frame,{x:140,y:900,width:340,height:50}),null);
   assert.equal(spotlight(frame,{x:140,y:116,width:0,height:50}),null);
 });
+
+test('replay restores only the demo card and scan walkthrough',async()=>{
+  const keys=new Map([['foldkeep.hints.v1.demo.sample','1']]);
+  const store={getItem:async k=>keys.get(k),setItem:async(k,v)=>keys.set(k,v),removeItem:async k=>keys.delete(k)};
+  const hints=hintHistory(store);
+  assert.equal(await hints.unseen('demo','sample'),true);
+  for(const scope of ['demo','account'])for(const name of ['sample','turned','demoAdd','albums'])hints.shown(scope,name);
+  await hints.resetWalkthrough();
+  for(const history of [hints,hintHistory(store)]){
+    for(const name of ['sample','turned','demoAdd']){
+      assert.equal(await history.unseen('demo',name),true);
+      assert.equal(await history.unseen('account',name),false);
+    }
+    assert.equal(await history.unseen('demo','albums'),false);
+  }
+});

@@ -1,3 +1,4 @@
+import {sampleDrafts} from './sampleDrafts';
 import {takeDemoScan} from './demoScan';
 import {refreshArtists} from './artwork';
 import {takeAlbumChoice} from './tourMessage';
@@ -41,13 +42,13 @@ function Status({entry}:{entry:Entry}){
   </Pressable>:<Text accessibilityLiveRegion="polite" style={s.small}>{label}</Text>;
 }
 
-export function SaveStrip({id,exit,busy}:{id:string;exit:()=>void;busy:boolean}){
+export function SaveStrip({id,exit,busy,guest}:{guest?:boolean;id:string;exit:()=>void;busy:boolean}){
   const book=useBook();
   useSyncExternalStore(book.subscribe,book.read);
   const entry=book.entries.get(id);
   if(!entry)return null;
   return <View style={[s.row,{backgroundColor:'#F3E6DB',paddingHorizontal:12}]}>
-    <View style={{flex:1}}><Status entry={entry}/></View>
+    <View style={{flex:1}}>{guest?<Text style={s.small}>Save a draft to finish later</Text>:<Status entry={entry}/>}</View>
     {entry.summary.kind!=='completed'&&<Pressable disabled={busy} accessibilityRole="button" style={s.link} onPress={exit}>
       <Text style={[s.action,{color:accent()}]}>Save &amp; exit</Text>
     </Pressable>}
@@ -64,17 +65,28 @@ export function CloudLibrary({session,setCards,thankEdits}:{session?:string;setC
   const previousPhotos=React.useRef(photos);
   const savedRevision=React.useRef(0);
   const lastThankEdits=React.useRef(thankEdits);
+  const transfers=React.useRef(new Map<string,string>());
   const loadedNotes=React.useRef(new Map<string,ThankRecord>());
   const revision=useSyncExternalStore(book.subscribe,book.read);
   React.useLayoutEffect(()=>{
     if(!book.cloud)return;
+    // Keep the editable local copy through network failures and cloud retries.
+    for(const [cloudId,localId] of transfers.current){
+      const entry=book.entries.get(cloudId);
+      if(entry?.status==='saved'&&entry.version>0&&!entry.dirty){
+        transfers.current.delete(cloudId);
+        void sampleDrafts.remove(localId).catch(()=>{});
+      }
+    }
     const incoming=book.takeIncoming();
-    const scan=session&&takeDemoScan(session);
+    let draftId:string|undefined;
+    const scan=session&&takeDemoScan(session,id=>{draftId=id;});
     if(scan){
       const id=randomUUID();
       book.put(id,scan);
       incoming.snapshots.push(scan);
       incoming.cards.unshift(...scan.completed);
+      if(draftId)transfers.current.set(id,draftId);
       void book.flush(id);
     }
     if(incoming.snapshots.length){
@@ -139,7 +151,62 @@ export function CloudLibrary({session,setCards,thankEdits}:{session?:string;setC
   return null;
 }
 
-export function DraftShelf({resume}:{resume:(id:string,album?:string)=>void}){
+type ShelfProps={resume:(id:string,album?:string)=>void;guest?:boolean};
+function SampleDraftShelf({resume}:ShelfProps){
+  const book=useBook();
+  const albums=useAlbums();
+  const [rows,setRows]=useState<Awaited<ReturnType<typeof sampleDrafts.list>>>([]);
+  const [error,setError]=useState('');
+  const [confirm,ask]=useState('');
+  const [busy,setBusy]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    sampleDrafts.list().then(items=>{if(active)setRows(items);})
+      .catch(()=>{if(active)setError('Couldn’t load your drafts. Reopen the sample collection to try again.');});
+    return ()=>{active=false;};
+  },[]);
+  async function act(id:string,remove=false){
+    if(busy)return;
+    setBusy(true);
+    setError('');
+    try{
+      if(remove){
+        await sampleDrafts.remove(id);
+        setRows(old=>old.filter(row=>row.id!==id));
+        ask('');
+      }else{
+        const data=await sampleDrafts.open(id);
+        albums.restore(data.albums);
+        book.put(id,data);
+        resume(id,data.state?.initialAlbum);
+      }
+    }catch{setError(remove?'Couldn’t discard this draft. Try again.':'Couldn’t open this draft. Try again.');}
+    finally{setBusy(false);}
+  }
+  if(!rows.length&&!error)return null;
+  return <View style={{gap:8}}>
+    <Text style={s.title}>Drafts on this device</Text>
+    {!!error&&<Text accessibilityRole="alert" style={s.small}>{error}</Text>}
+    {rows.map(row=><View key={row.id} style={s.item}>
+      <Text style={s.action} numberOfLines={2}>{row.title}</Text>
+      <Text style={s.small}>{confirm===row.id?'Permanently discard these photos and details?':new Date(row.updatedAt).toLocaleString()}</Text>
+      <View style={s.row}>
+        <Pressable disabled={busy} accessibilityRole="button" style={[s.primary,filled()]}
+          onPress={()=>confirm===row.id?ask(''):void act(row.id)}>
+          <Text style={[s.action,{color:'white'}]}>{confirm===row.id?'Keep draft':'Resume'}</Text>
+        </Pressable>
+        <Pressable disabled={busy} accessibilityRole="button" style={s.link}
+          onPress={()=>confirm===row.id?void act(row.id,true):ask(row.id)}>
+          <Text style={[s.action,{color:'#953744'}]}>{confirm===row.id?'Discard draft':'Discard'}</Text>
+        </Pressable>
+      </View>
+    </View>)}
+  </View>;
+}
+export function DraftShelf(props:ShelfProps){
+  return props.guest?<SampleDraftShelf {...props}/>:<AccountDraftShelf {...props}/>;
+}
+function AccountDraftShelf({resume}:ShelfProps){
   const book=useBook();
   useSyncExternalStore(book.subscribe,book.read);
   const [confirm,ask]=useState('');
