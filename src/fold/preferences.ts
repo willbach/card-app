@@ -1,8 +1,10 @@
-import {useSyncExternalStore} from 'react';
+import {useSyncExternalStore,useLayoutEffect} from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {preferenceStore} from './preferenceStore';
 
-// Preferences are session-only. Notify the collection root so the navigation
+// Notify the collection root so the navigation
 // bar and any open screen update together, without remounting an active draft.
-export let preferences = {reduceMotion:false, suggestions:true, theme:0};
+export let preferences = {reduceMotion:false, suggestions:false, theme:0};
 const listeners = new Set<()=>void>();
 const subscribe = (notify:()=>void)=>{
   listeners.add(notify);
@@ -12,9 +14,15 @@ const snapshot=()=>preferences;
 export function usePreferences(){
   return useSyncExternalStore(subscribe,snapshot,snapshot);
 }
-export function updatePreferences(patch:Partial<typeof preferences>){
-  preferences={...preferences,...patch};
+const store=preferenceStore(AsyncStorage,value=>{
+  preferences=value;
   listeners.forEach(notify=>notify());
+});
+export const updatePreferences=store.change;
+export const savePreferences=store.save;
+export function useAccountPreferences(scope?:string){
+  useLayoutEffect(()=>store.attach(scope),[scope]);
+  return usePreferences();
 }
 
 const colors=['#9E5259','#576849','#493324'];

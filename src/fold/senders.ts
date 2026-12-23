@@ -1,4 +1,4 @@
-import type { Card } from './shared';
+import type { Card, ThankReminder } from './shared';
 
 // Each field represents one person or household. A comma or ampersand can
 // legitimately be part of a name, so only explicit rows separate people.
@@ -77,7 +77,7 @@ export function activeNotes(card:Card){
     const note=stored.get(senderKey(name));
     const greeting=note?'Dear '+note.name+',\n':'';
     const draft=note?.draft?.startsWith(greeting)?'Dear '+name+',\n'+note.draft.slice(greeting.length):note?.draft;
-    return {name,sent:!!note?.sent,draft};
+    return {name,sent:!!note?.sent,draft,thankReminder:note?.thankReminder};
   });
 }
 export function statusFor(card:Card):Card{
@@ -89,7 +89,7 @@ export function noteMode(card:Card,split:boolean):Card{
   return split?statusFor({...card,thankMode:'individual',sharedThanked:card.thanked}):
     {...card,thankMode:'shared',thanked:!!card.sharedThanked};
 }
-export function editNote(card:Card,name:string,change:{sent?:boolean;draft?:string}):Card{
+export function editNote(card:Card,name:string,change:{sent?:boolean;draft?:string;thankReminder?:ThankReminder}):Card{
   const current=activeNotes(card).find(note=>senderKey(note.name)===senderKey(name));
   if(!current)return card;
   const rest=card.individualNotes?.filter(note=>senderKey(note.name)!==senderKey(name))??[];
@@ -121,11 +121,43 @@ export const outstanding=(card:Card)=>!card.thank||card.sent?0:individual(card)?
 // Persist only the note fields and names needed to associate them with the
 // right card. Never copy full photos or unrelated card data into the catalog.
 export function thankRecord(card:Card){
-  const {sender,additionalSenders,sent,thank,thanked,thankMode,sharedThanked,individualNotes,draft,gift,reminder}=card;
+  const {sender,additionalSenders,sent,thank,thanked,thankMode,sharedThanked,individualNotes,draft,gift,reminder,thankReminder}=card;
   return {title:card.title,date:card.date,favorite:card.favorite,album:card.album,albums:card.albums,
     occasion:card.occasion,event:card.event,recipient:card.recipient,recipientChildId:card.recipientChildId,
     relationship:card.relationship,tags:card.tags,memory:card.memory,
     sender,additionalSenders:additionalSenders??[],sent,thank,thanked,thankMode:thankMode??'shared',
-    sharedThanked:!!sharedThanked,individualNotes:individualNotes??[],draft,gift,reminder};
+    sharedThanked:!!sharedThanked,individualNotes:individualNotes??[],draft,gift,reminder,thankReminder};
 }
 export type ThankRecord=ReturnType<typeof thankRecord>;
+
+// Empty dates keep the opaque identity for cancellation and rescheduling.
+// Inactive modes and temporarily removed senders are deliberately included.
+export function allReminderIds(card:Card){
+  return [card.thankReminder,...(card.individualNotes??[]).map(n=>n.thankReminder)]
+    .flatMap(r=>r?.id?[r.id]:[]);
+}
+export function activeReminders(card:Card):Array<ThankReminder&{name:string}>{
+  if(!card.thank||card.sent||card.format==='artwork')return [];
+  const notes=individual(card)?activeNotes(card):[
+    {name:person(card),sent:card.thanked,thankReminder:card.thankReminder}
+  ];
+  return notes.flatMap(({name,sent,thankReminder:r})=>{
+    if(sent||!r?.id||!/^\d{4}-\d{2}-\d{2}$/.test(r.date))return [];
+    const day=new Date(r.date+'T00:00:00Z');
+    if(!Number.isFinite(day.getTime())||day.toISOString().slice(0,10)!==r.date)return [];
+    return [{id:r.id,date:r.date,name,...(r.laterAt?{laterAt:r.laterAt}:{})}];
+  });
+}
+export function markReminder(card:Card,id:string):Card{
+  const match=activeReminders(card).find(r=>r.id===id);
+  if(!match)return card;
+  return individual(card)?editNote(card,match.name,{sent:true}):{...card,thanked:true};
+}
+export function setReminderDate(card:Card,name:string|undefined,date:string,uuid:()=>string,laterAt?:number):Card{
+  const old=name===undefined?card.thankReminder:activeNotes(card).find(n=>n.name===name)?.thankReminder;
+  if(!old&&!date)return card;
+  // Clearing and reselecting even the same day starts a fresh reminder.
+  // Keep the previous id on a cleared record so a saved clear cancels it.
+  const thankReminder={id:old&&(!date||old.date)?old.id:uuid(),date,...(date&&laterAt?{laterAt}:{})};
+  return name===undefined?{...card,thankReminder}:editNote(card,name,{thankReminder});
+}

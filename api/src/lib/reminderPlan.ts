@@ -20,6 +20,11 @@ const membership = z.object({
   reminderDate:optionalDate.optional(),
   later:z.object({at:z.number().int().positive().max(253402300799999),stamp}).strict().optional(),
 }).strict();
+const thankYou=z.object({
+  id:z.string().uuid(),
+  reminderDate:date,
+  later:z.object({at:z.number().int().positive().max(253402300799999),stamp:z.literal('sent')}).strict().optional(),
+}).strict();
 export const planSchema = z.object({
   version:z.number().int().nonnegative().safe(),
   zone:z.string().min(1).max(80).refine(zone => {
@@ -28,10 +33,12 @@ export const planSchema = z.object({
   enabled:z.boolean(), time:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   entries:z.array(z.object({person,memberships:z.array(membership).max(100)}).strict()).max(1000),
   defaults:z.array(z.tuple([label,optionalDate])).max(200),
+  thanks:z.array(thankYou).max(1000).optional(),
   custom:z.array(label).max(200).default([]),
 }).strict().refine(plan => {
   const ids = plan.entries.flatMap(row => row.memberships.map(m => m.id));
-  return ids.length <= 1000 && new Set(ids).size === ids.length;
+  const notes=plan.thanks??[];
+  return ids.length<=1000 && new Set([...ids,...notes.map(n=>n.id)]).size===ids.length+notes.length;
 });
 export type Plan = z.infer<typeof planSchema>;
 
@@ -91,6 +98,11 @@ export function project(plan:Plan,now:number) {
       }
       if (m.sent!==stamp) events.push({id:m.id,stamp,at:m.later?.stamp===stamp?m.later.at:instant(due+clock)});
     }
+  }
+  // The internal stamp separates one-off thank-you work from ordinary
+  // sending-list reminders in the existing queue and its uniqueness index.
+  for(const note of plan.thanks??[]){
+    events.push({id:note.id,stamp:'thanks',at:note.later?.at??instant(Date.parse(note.reminderDate)+clock)});
   }
   return {events,rollover:Number.isFinite(rollover)?rollover:null};
 }

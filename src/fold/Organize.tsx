@@ -4,7 +4,7 @@ import {changeSenders,individual,statusFor} from './senders';
 import {accent,filled,tinted} from './preferences';
 import React, { useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SenderPrompts } from './Sending';
+import { SenderPrompts,type CardListProps } from './Sending';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, colors, fonts } from './shared';
 import { ChildPicker, Cover, CoverEditor, useAlbums } from './Covers';
@@ -21,16 +21,18 @@ export function memberships(card: Card) {
 
 function Choice({ text, selected, press }: {text: string; selected: boolean; press: () => void}) {
   return <Pressable onPress={press} accessibilityRole="checkbox" accessibilityLabel={text}
-    accessibilityState={{checked:selected}} style={[s.choice, selected && filled()]}>
-    <Ionicons name={selected?'checkmark-circle':'ellipse-outline'} color={selected?'white':accent()} size={18} />
-    <Text style={[s.label,{flexShrink:1},selected&&{color:'white'}]}>{text}</Text>
+    accessibilityState={{checked:selected}} style={s.choiceTarget}>
+    <View style={[s.choice,selected&&filled()]}>
+      <Ionicons name={selected?'checkmark-circle':'ellipse-outline'} color={selected?'white':accent()} size={16} />
+      <Text style={[s.label,{flexShrink:1,fontSize:13},selected&&{color:'white'}]}>{text}</Text>
+    </View>
   </Pressable>;
 }
 
 const albumOrder = new Intl.Collator(undefined, {sensitivity: 'base', numeric: true});
 export const AlbumNames = React.createContext<string[]>([]);
 
-type Props = { card: Card; cards: Card[]; onChange: (card:Card)=>void };
+type Props = CardListProps & { card: Card; cards: Card[]; onChange: (card:Card)=>void };
 type PeopleMenu={
   names:string[];demo:boolean;row:number|null;show:(row:number|null)=>void;
 };
@@ -118,7 +120,7 @@ function Recipient({card,onChange,menu}:Props&{menu:PeopleMenu}) {
           accessibilityState={{checked:selected}} aria-checked={selected} onPress={()=>pick(key)}
           style={[s.albumRow,s.divider,selected&&tinted()]}>
           {portrait(key)}<Text style={[s.label,s.expand]}>{text}</Text>
-          <Ionicons name={selected?'checkmark-circle':'ellipse-outline'} size={22} color={selected?accent():'#967F73'}/>
+            <Ionicons name={selected?'checkmark-circle':'ellipse-outline'} size={22} color={selected?accent():'#967F73'}/>
         </Pressable>;
       })}
       {childAlbums&&expanded&&<ChildPicker onRecipientCreated={(recipientChildId,recipient)=>{
@@ -162,7 +164,7 @@ function ArtistPicker({card,onChange,names}:Pick<Props,'card'|'onChange'>&{names
             onPress={()=>selected?onChange(creditArtists(card,artists.filter(a=>a.id!==id))):add(id,name)}>
             <ChildAvatar id={id} name={name} size={30}/>
             <Text style={[s.label,s.expand]}>{name}</Text>
-            <Ionicons name={selected?'checkmark-circle':'ellipse-outline'} size={22} color={selected?accent():'#967F73'}/>
+              <Ionicons name={selected?'checkmark-circle':'ellipse-outline'} size={22} color={selected?accent():'#967F73'}/>
           </Pressable>;
         })}
         {childAlbums&&<ChildPicker artist albums={names} onRecipientCreated={add}/>}
@@ -181,7 +183,7 @@ function ArtistPicker({card,onChange,names}:Pick<Props,'card'|'onChange'>&{names
   </View>;
 }
 
-export default function Organize({card, cards, onChange}: Props) {
+export default function Organize({card, cards, onChange, formRef, onListSave}: Props) {
   const [open, setOpen] = useState(false);
   const [row,show]=useState<number|null>(null);
   const demo=!!card.sampleGroup;
@@ -309,7 +311,6 @@ export default function Organize({card, cards, onChange}: Props) {
       <Text style={s.note}>{!selected.length?'In Other until you choose an album.':
         artistIds.length?'These albums will appear under '+artistIds.map(childName).join(' & ')+'.':'Choose as many as you like.'}</Text>
     </View>
-    {!art&&<SenderPrompts card={card}/>}
     <View style={s.wrap}>
       <Choice text="Favorite" selected={card.favorite} press={()=>patch({favorite:!card.favorite})}/>
       {!art&&!card.sent&&<Choice text="Send a thank-you" selected={card.thank} press={()=>onChange(statusFor({...card,thank:!card.thank}))}/>}
@@ -318,9 +319,10 @@ export default function Organize({card, cards, onChange}: Props) {
     {card.thank&&!card.sent&&<>
       <NoteMode card={card} update={onChange}/>
       <ThankTracker card={card} update={onChange}/>
-      {field('gift','Gift','Optional')}{field('reminder','Reminder','e.g. January 6')}
-      <Text style={s.note}>No notifications are sent in the preview.</Text>
+      {field('gift','Gift','Optional')}
+      {!!card.reminder&&field('reminder','Previous reminder note','Optional')}
     </>}
+    {!art&&<SenderPrompts card={card} formRef={formRef} onListSave={onListSave}/>}
     {!art&&<Pressable style={s.more} onPress={()=>expand(!more)} accessibilityRole="button" accessibilityState={{expanded:more}}>
       <Text style={[s.label,{flex:1}]}>Event, relationship, tags &amp; memories</Text>
       <Ionicons name={more?'chevron-up':'chevron-down'} size={19} color={accent()}/>
@@ -364,8 +366,9 @@ const s=StyleSheet.create({
   divider:{borderTopWidth:StyleSheet.hairlineWidth,borderColor:'#d8c6bc'},
   createForm:{padding:12,gap:9,backgroundColor:'#f6eee7'},
   cancel:{flex:1,minWidth:0,backgroundColor:'#fffcf8',borderWidth:1,borderColor:'#d8c6bc'},
-  wrap:{flexDirection:'row',flexWrap:'wrap',gap:7},
-  choice:{flexDirection:'row',alignItems:'center',gap:5,paddingHorizontal:11,minHeight:42,maxWidth:'100%',backgroundColor:'#fffdf8',borderColor:'#d8c6bc',borderWidth:1,borderRadius:22},
+  wrap:{flexDirection:'row',flexWrap:'wrap',columnGap:4},
+  choiceTarget:{minHeight:44,maxWidth:'100%',justifyContent:'center'},
+  choice:{flexDirection:'row',alignItems:'center',gap:3,paddingHorizontal:4,paddingVertical:6,maxWidth:'100%',backgroundColor:'#fffdf8',borderColor:'#d8c6bc',borderWidth:1,borderRadius:22},
   add:{alignItems:'center',justifyContent:'center',backgroundColor:colors.sage,paddingHorizontal:12,minHeight:44,borderRadius:11},
   more:{gap:10,alignItems:'center',flexDirection:'row',paddingVertical:12,borderTopWidth:1,borderColor:'#e7d5ca'},
 });

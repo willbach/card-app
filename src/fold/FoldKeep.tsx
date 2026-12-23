@@ -1,3 +1,4 @@
+import {CollectionOffset} from './collectionOffset';
 import {openedMemory} from './releasePrompts';
 import {HintTarget,HintLayer} from './Hints';
 import {collectionTip} from './hintState';
@@ -6,9 +7,9 @@ import {byline,refreshArtists} from './artwork';
 import {EdgeBack} from './EdgeBack';
 import {CardPhoto,fittedPhoto} from './CardPhoto';
 import {DraftProvider,DraftShelf,CloudLibrary} from './Drafts';
-import {accent as color, usePreferences} from './preferences';
+import {accent as color, useAccountPreferences} from './preferences';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, AppState, Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image, type ImageSource } from 'expo-image';
 import { useFonts } from 'expo-font';
@@ -28,7 +29,7 @@ import {cardByline,outstanding,thankRecord,type ThankRecord} from './senders';
 
 import {useAdminTools,testRoute} from './AdminTools';
 
-type Route = { name: string; data?: Card | string };
+type Route = { name: string; data?: (Card & {reminderId?:string}) | string };
 type Navigate = (name: string, data?: Card | string, gallery?:Card[]) => void;
 
 function Welcome({size,route}:{size:number;route:Navigate}) {
@@ -64,6 +65,24 @@ function Welcome({size,route}:{size:number;route:Navigate}) {
   </>;
 }
 
+function Masthead({search,settings,close}:{search?:()=>void;settings:()=>void;close:boolean}){
+  const {width,height}=useWindowDimensions();
+  const compact=height<660||height<width;
+  return <View style={[s.row,s.header,{height:compact?44:56}]}>
+    <Image source={images.mark} contentFit="contain" style={{width:compact?34:42,height:compact?40:50}}/>
+    <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.1}
+      style={[s.wordmark,{fontSize:Math.min(compact?29:36,width*.084)}]}>
+      Fold <Text style={s.amp}>&amp;</Text> Keep
+    </Text>
+    {search&&<Pressable accessibilityRole="button" accessibilityLabel="Search memories" style={s.tool} onPress={search}>
+      <Ionicons name="search-outline" size={23} color={colors.ink}/>
+    </Pressable>}
+    <Pressable accessibilityRole="button" accessibilityLabel={close?'Close settings':'Settings'} style={s.tool} onPress={settings}>
+      <Ionicons name={close?'close':'settings-outline'} size={24} color={colors.ink}/>
+    </Pressable>
+  </View>;
+}
+
 function Home({ cards, route, shelf }: { cards: Card[]; route: Navigate; shelf?:React.ReactNode }) {
   const { width, height } = useWindowDimensions();
   const size = Math.min(width, 480);
@@ -72,8 +91,8 @@ function Home({ cards, route, shelf }: { cards: Card[]; route: Navigate; shelf?:
   const recent = cards.filter(c=>c!==featured).slice(0,3);
   const featuredByline=featured&&(featured.format==='artwork'?byline(featured):cardByline(featured));
   const pending = cards.reduce((sum,c)=>sum+outstanding(c),0);
-  const heroHeight = Math.min(size * 0.51, Math.max(height * 0.27, size * 0.4));
-  const gap = Math.min(20, Math.max(12, height * .018));
+  const heroHeight = Math.min(size * 0.47, Math.max(height * 0.235, size * 0.39));
+  const gap = demo ? 8 : Math.min(16, Math.max(8, height * .015));
   const [hour, setHour] = useState(()=>new Date().getHours());
   useEffect(()=>{
     const refresh = () => setHour(new Date().getHours());
@@ -84,22 +103,12 @@ function Home({ cards, route, shelf }: { cards: Card[]; route: Navigate; shelf?:
   const greeting = hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening';
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[s.home, { gap }]}>
-      <View style={s.row}>
-        <Image source={images.mark} style={{width: size*.142, aspectRatio: .9}} />
-        <Text style={[s.wordmark, {fontSize: size*.092}]}>Fold<Text style={s.amp}>&amp;</Text>Keep</Text>
-        {!!featured&&<Pressable accessibilityRole="button" accessibilityLabel="Search memories" style={s.tool} onPress={() => route('cards', 'search')}>
-          <Ionicons name="search-outline" size={24} color={colors.ink} />
-        </Pressable>}
-        <Pressable accessibilityRole="button" accessibilityLabel="Settings" style={s.tool} onPress={() => route('settings')}>
-          <Ionicons name="settings-outline" size={23} color={colors.ink} />
-        </Pressable>
+      {!featured?<>{shelf}<Welcome size={size} route={route}/></>:<>
+      <View>
+        <Text adjustsFontSizeToFit numberOfLines={1} style={[s.heading, {fontSize:size*.08}]}>Good {greeting}{demo?', Justine':''}.</Text>
+        <Text style={[s.byline, {fontSize:size*.046}]}>Welcome back to your little collection of love.</Text>
       </View>
       {shelf}
-      {!featured?<Welcome size={size} route={route}/>:<>
-      <View>
-        <Text adjustsFontSizeToFit numberOfLines={1} style={[s.heading, {fontSize:size*.085}]}>Good {greeting}{demo?', Justine':''}.</Text>
-        <Text style={[s.byline, {fontSize:size*.0495}]}>Welcome back to your little collection of love.</Text>
-      </View>
       <View style={[s.featured, {minHeight:heroHeight}]}>
           <Image source={images.linen} style={[StyleSheet.absoluteFill, { borderRadius:18, opacity:0.36 }]} />
           <Pressable style={s.preview} accessibilityRole="button" accessibilityLabel={'Open memory, ' + featured.title} onPress={() => route('viewer', featured)}>
@@ -120,7 +129,7 @@ function Home({ cards, route, shelf }: { cards: Card[]; route: Navigate; shelf?:
           </View>
         </View>
       {!!recent.length&&<View>
-        <Text style={[s.heading,{fontSize:size*.066,marginBottom:10}]}>Recently added</Text>
+        <Text style={[s.heading,{fontSize:size*.062,marginBottom:7}]}>Recently added</Text>
         <View style={[s.row,{gap:size*.026,alignItems:'flex-end'}]}>
           {recent.map(c => <View key={c.id} style={{width:'31%'}}>
           <Pressable style={[s.paper,{width:'100%'}]} accessibilityRole="button" accessibilityLabel={c.title} onPress={()=>route('viewer',c)}>
@@ -130,13 +139,13 @@ function Home({ cards, route, shelf }: { cards: Card[]; route: Navigate; shelf?:
           </View>)}
         </View>
       </View>}
+      <Pressable style={s.todo} accessibilityRole="button" onPress={()=>route('thanks')}>
+        <Ionicons name="mail-outline" size={23} color={color()} />
+        <Text style={[s.label,{flex:1,fontSize:Math.min(16,Math.max(14,size*.04))}]}>{pending ? pending+' thank-you note'+(pending===1?'':'s')+' to send' : 'Thank-you notes'}</Text>
+        <Ionicons name="chevron-forward" size={16} color={color()} />
+      </Pressable>
       </>}
       <SendingLink open={()=>route('sending')}/>
-      {!!featured&&<Pressable style={s.todo} accessibilityRole="button" onPress={()=>route('thanks')}>
-        <Ionicons name="mail-outline" size={30} color={color()} />
-        <Text style={[s.label,{flex:1,fontSize:size*.041}]}>{pending ? pending+' thank-you note'+(pending===1?'':'s')+' to send' : 'Thank-you notes'}</Text>
-        <Ionicons name="chevron-forward" size={18} color={colors.ink} />
-      </Pressable>}
     </ScrollView>
   );
 }
@@ -168,7 +177,6 @@ function Tabs({ current, route, demo }: { current: string; route: Navigate; demo
 }
 
 export default function FoldKeep({ start = "home",scope, session, sample }: { start?: "home"|"albums"|"settings"|"sending"; scope?:string; session?:string; sample?:"home"|"albums"|"cards"|"people" }) {
-  usePreferences();
   const [loaded,error] = useFonts({...fontFiles,...Ionicons.font});
   return <View style={s.safe}>
     {!loaded && !error ? <ActivityIndicator color={color()} style={{flex:1}} /> : sample ? <Collection demoTab={sample} exit={()=>router.canGoBack()?router.back():router.replace('/(auth)/sign-in')}/> :
@@ -183,6 +191,9 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
   const guest=!!demoTab&&!admin;
   const [replays,setReplays]=useState(0);
   const [preview,setPreview]=useState('');
+  useAccountPreferences(!demoTab&&!preview?scope:undefined);
+  const [headerBottom,setHeaderBottom]=useState(0);
+  const [bannerHeight,setBannerHeight]=useState(0);
   const [scanBackground,setScanBackground]=useState('');
   const [draftId,setDraftId]=useState<string>();
   const [toast,setToast]=useState('');
@@ -194,7 +205,14 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
   const [thankEdits,editThanks]=useState(new Map<string,ThankRecord>());
   const [cards, setCards] = useState<Card[]>(()=>demoTab?sampleCards():[]);
   const [albums,setAlbums] = useState<string[]>(()=>[...new Set(cards.flatMap(memberships))]);
-  const [screen,setScreen] = useState<Route>({name:demoTab||start});
+  const [screen,setScreen] = useState<Route>({name:demoTab||(start==='settings'?'home':start)});
+  // Keep the entire originating page mounted. Settings has its own back stack
+  // so leaving it cannot discard a scan, reset a form or change viewer pages.
+  const [panel,setPanel]=useState(start==='settings'?'settings':'');
+  const panelRoute:Navigate=next=>{
+    Keyboard.dismiss();
+    setPanel(next==='settings'||(admin&&(next==='welcome'||next==='membership'))?next:'');
+  };
   const [galleryIds,showGallery]=useState<string[]>();
   const [viewing,setViewing] = useState<Card | null>(null);
   const [scanId,setScanId] = useState<string|null>(null);
@@ -205,9 +223,9 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
   useEffect(()=>{
     if(!admin){
       setPreview('');
-      if(testRoute(name))setScreen({name:'settings'});
+      if(testRoute(panel))setPanel('settings');
     }
-  },[admin,name]);
+  },[admin,panel]);
   const latestView=cards.find(c=>c.id===viewing?.id);
   const viewedCard=viewing&&editing?{...viewing,format:latestView?.format??viewing.format,faceLabels:latestView?.faceLabels??viewing.faceLabels,images:latestView?.images??viewing.images}:latestView??viewing;
   const closeEditor = () => {
@@ -216,6 +234,7 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
   };
   const route: Navigate = (next, args, gallery) => {
     if(!admin&&testRoute(next))return;
+    if(next==='settings'){panelRoute(next);return;}
     if(next!=='home')setToast('');
     if(next==='demo'){setPreview(name);return;}
     if(next==='scan'){
@@ -266,42 +285,53 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
   const showViewer=!!viewedCard&&!returnViewer;
   const showEditor=!!editing&&!showViewer&&!scanCard;
   const showBase=!showViewer&&!editing&&!scanCard;
+  const banner=!!exit&&showBase&&name!=='scan';
   const hintScreen=scanCard?'':collectionTip(showViewer?'viewer':showEditor?'details':name,!!demoTab);
   const active = name==='people'||name==='cards'||name==='albums'?name:'home';
-  return <DraftProvider scope={demoTab?'preview':scope}><PersonPhotoProvider demo={!!demoTab}><PlannerProvider scope={scope} demo={!!demoTab}><CoverProvider renamed={(id,name)=>setCards(old=>old.map(card=>
+  return <DraftProvider scope={demoTab?'preview':scope}><PersonPhotoProvider demo={!!demoTab}><PlannerProvider scope={scope} session={session} demo={!!demoTab} cards={cards}
+      onThankSent={update} openThank={(card,reminderId)=>{
+        setPreview('');setViewing(null);closeEditor();
+        setScreen({name:'thanksDraft',data:{...card,reminderId}});
+      }} canOpen={!panel&&!editing&&!viewing&&!scanCard&&!preview&&name!=='scan'&&name!=='details'&&name!=='draft'&&name!=='thanksDraft'}><CoverProvider renamed={(id,name)=>setCards(old=>old.map(card=>
         card.format==='artwork'?refreshArtists(card,key=>key===id?name:undefined):!card.sent&&card.recipientChildId===id?{...card,recipient:name}:card))} add={name=>setAlbums(old=>old.includes(name)?old:[...old,name])}>
       <CloudLibrary session={session} setCards={setCards} thankEdits={thankEdits}/>
       <AlbumNames.Provider value={albums}>
       {admin&&preview?<Collection demoTab={preview} exit={scan=>{setPreview('');if(scan)setScreen({name:'scan'});}}/>:<>
       <HintLayer replays={replays} scope={demoTab?'demo':scope} startScan={()=>route('scan')}
-        screen={hintScreen}>
-      <SafeAreaView style={[s.safe,!!scanBackground&&{backgroundColor:scanBackground}]}>
-      {exit&&name!=='scan'&&<View style={s.banner}>
-        <View style={{flexDirection:'row',alignItems:'center',gap:16,flexWrap:'wrap',justifyContent:'center'}}>
-          <Text style={s.label}>Sample collection</Text>
-          {name==='home'&&showBase&&<Pressable accessibilityRole="button" onPress={()=>setReplays(n=>n+1)} hitSlop={6}>
-            <Text style={[s.label,{color:color(),textDecorationLine:'underline'}]}>Replay tips</Text>
-          </Pressable>}
-        </View>
-        <Pressable accessibilityRole="button" onPress={()=>exit(false)} style={{paddingTop:7}}>
-          <Text style={[s.label,{color:color(),textAlign:'center'}]}>{guest?'Exit demo to create your account':'Exit demo'}</Text>
+        screen={panel||hintScreen}>
+      <SafeAreaView style={[s.safe,!!scanBackground&&!panel&&{backgroundColor:scanBackground}]}>
+      <Masthead close={panel==='settings'} settings={()=>panelRoute(panel==='settings'?'home':'settings')}
+        search={!panel&&showBase&&name==='home'&&cards.length?()=>route('cards','search'):undefined}/>
+      <View style={s.safe} onLayout={e=>setHeaderBottom(e.nativeEvent.layout.y)}>
+      <CollectionOffset.Provider value={headerBottom}>
+      <View style={[s.safe,!!scanBackground&&{backgroundColor:scanBackground}]} pointerEvents={panel?'none':'auto'}
+        importantForAccessibility={panel?'no-hide-descendants':'auto'} accessibilityElementsHidden={!!panel}>
+      {banner&&<View style={s.banner} onLayout={e=>setBannerHeight(e.nativeEvent.layout.height)}>
+        <Text style={[s.label,{fontSize:12}]}>Sample collection</Text>
+        {name==='home'&&<Pressable accessibilityRole="button" onPress={()=>setReplays(n=>n+1)} style={s.bannerAction}>
+          <Text style={s.bannerText}>Replay tips</Text>
+        </Pressable>}
+        <Pressable accessibilityRole="button" accessibilityLabel={guest?'Exit demo to create your account':'Exit demo'}
+          onPress={()=>exit(false)} style={s.bannerAction}>
+          <Text style={s.bannerText}>Exit demo</Text>
         </Pressable>
       </View>}
-      <EdgeBack enabled={showBase&&(name!=='home'||!!exit)}
+      <CollectionOffset.Provider value={headerBottom+(banner?bannerHeight:0)}>
+      <EdgeBack enabled={!panel&&showBase&&(name!=='home'||!!exit)}
         back={()=>name==='home'?exit?.(false):route('home')}
         style={[s.container,name==='scan'&&{maxWidth:960},!showBase&&{display:'none'}]}>
         <View style={{flex:1}}>
           {name==='home' ? <Home cards={cards} route={route} shelf={(!demoTab||guest)&&<DraftShelf guest={guest}
             resume={(id,album)=>{setDraftId(id);setScreen({name:'scan',data:album});}}/>}/> :
             name==='sending' ? <Sending cards={cards} back={()=>route('home')}/> :
-            name==='scan' ? <Scanner setBackground={setScanBackground} resumeId={draftId} guestSave={guest&&exit?(scan,draft)=>{
-                holdDemoScan(scan,draft);
+            name==='scan' ? <Scanner setBackground={setScanBackground} resumeId={draftId} guestSave={guest&&exit?(scan,draft,items)=>{
+                holdDemoScan(scan,draft,items);
                 exit(true);
               }:undefined} saveExit={cloud=>{
                 route('home');
                 setToast(guest?'Draft saved on this device':cloud?'Scan progress saved':'Scan progress saved for this session only');
               }} cards={cards} route={route} initialAlbum={typeof data==='string'&&data!=='Other'?data:undefined}
-              suspended={!!viewing||!!editing||!!scanCard} onClose={()=>typeof data==='string'?route('albums',data):route('home')} onSave={update} /> :
+              suspended={!!panel||!!viewing||!!editing||!!scanCard} onClose={()=>typeof data==='string'?route('albums',data):route('home')} onSave={update} /> :
               <Sections key={name+':'+(typeof data==='string'?data:data?.id??'')} name={name} data={data} cards={cards} route={route} update={update} />}
         </View>
         {!!toast&&name==='home'&&<View pointerEvents="none" style={{position:'absolute',bottom:86,alignSelf:'center',backgroundColor:'#432F27',borderRadius:24,maxWidth:'92%',paddingHorizontal:20,paddingVertical:12}}>
@@ -309,14 +339,15 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
         </View>}
         {name!=='scan' && <Tabs current={active} route={route} demo={!!demoTab}/>}
       </EdgeBack>
-      {editing && <EdgeBack enabled={showEditor} style={[s.container,!showEditor&&{display:'none'}]}>
+      </CollectionOffset.Provider>
+      {editing && <EdgeBack enabled={!panel&&showEditor} style={[s.container,!showEditor&&{display:'none'}]}>
         <Sections name="details" data={editing} cards={cards} route={route} update={update} />
       </EdgeBack>}
       {showViewer && <Viewer key={viewedCard.id+':'+viewedCard.images.length} card={viewedCard}
         gallery={!editing&&name!=='details'&&viewedCard.format==='artwork'?
           (galleryIds?.map(id=>cards.find(c=>c.id===id)).filter((c):c is Card=>!!c)??cards.filter(c=>c.format==='artwork')):undefined}
         changeArtwork={setViewing}
-        suspended={!!scanCard}
+        suspended={!!scanCard||!!panel}
         onScans={()=>setScanId(viewedCard.id)}
         onEdit={()=>{
           if(editing || name==='details'){setViewing(null);return;}
@@ -324,9 +355,17 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
           setReturnViewer(true);
         }}
         onClose={()=>setViewing(null)} />}
-      {scanCard&&<EdgeBack style={[s.container,{maxWidth:960}]}>
-        <Scanner setBackground={setScanBackground} cards={cards} route={route} existing={scanCard} onClose={()=>setScanId(null)} onSave={update}/>
+      {scanCard&&<EdgeBack enabled={!panel} style={[s.container,{maxWidth:960}]}>
+        <Scanner suspended={!!panel} setBackground={setScanBackground} cards={cards} route={route} existing={scanCard} onClose={()=>setScanId(null)} onSave={update}/>
       </EdgeBack>}
+      </View>
+      {!!panel&&<View accessibilityViewIsModal style={[StyleSheet.absoluteFill,s.panel]}>
+        <EdgeBack style={s.container} back={()=>panelRoute('home')}>
+          <Sections name={panel} cards={cards} route={panelRoute} update={update}/>
+        </EdgeBack>
+      </View>}
+      </CollectionOffset.Provider>
+      </View>
       </SafeAreaView>
       </HintLayer>
       </>}
@@ -337,11 +376,15 @@ const s=StyleSheet.create({
   cta:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:10,minHeight:50,borderRadius:26},
   safe:{flex:1,backgroundColor:colors.paper},
   container:{flex:1,width:'100%',maxWidth:480,alignSelf:'center'},
-  home:{flexGrow:1,paddingHorizontal:'5%',paddingTop:14,justifyContent:'space-evenly'},
-  banner:{alignItems:'center',padding:9,backgroundColor:'#F3E0D9'},
+  panel:{backgroundColor:colors.paper,zIndex:10},
+  header:{backgroundColor:colors.paper,width:'100%',maxWidth:480,alignSelf:'center',paddingLeft:14,paddingRight:8,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:'#e7d8ca'},
+  home:{flexGrow:1,paddingHorizontal:'5%',paddingVertical:10},
+  banner:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'center',columnGap:12,backgroundColor:'#F3E0D9'},
+  bannerAction:{minHeight:36,justifyContent:'center',paddingHorizontal:4},
+  bannerText:{fontFamily:fonts.sans,fontSize:12,textDecorationLine:'underline',color:colors.ink},
   row:{flexDirection:'row',alignItems:'center'},
-  tool:{width:42,height:44,justifyContent:'center',alignItems:'center'},
-  wordmark:{fontFamily:fonts.serif,color:colors.ink,letterSpacing:-1.6,flex:1,marginLeft:8},
+  tool:{width:44,height:44,justifyContent:'center',alignItems:'center'},
+  wordmark:{fontFamily:fonts.serif,color:colors.ink,letterSpacing:-1,flex:1,marginLeft:8},
   amp:{fontFamily:fonts.italic,color:colors.pink},
   heading:{fontFamily:fonts.serif,color:colors.ink,letterSpacing:-.9},
   byline:{fontFamily:fonts.italic,color:colors.ink,marginTop:3},
@@ -352,7 +395,7 @@ const s=StyleSheet.create({
   fill:{width:'100%',height:'100%',borderRadius:4},
   caption:{flex:1,paddingLeft:'4%',paddingRight:'3%',borderLeftColor:'#b99c94',borderLeftWidth:StyleSheet.hairlineWidth},
   open:{flexDirection:'row',gap:4,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:colors.ink,alignItems:'center',alignSelf:'flex-start',paddingBottom:2},
-  todo:{flexDirection:'row',alignItems:'center',gap:15,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:'#d9c6ba',paddingHorizontal:6,minHeight:56},
+  todo:{flexDirection:'row',alignItems:'center',gap:10,borderWidth:StyleSheet.hairlineWidth,borderColor:'#dbcbbc',borderRadius:14,backgroundColor:'#FBF4EB',paddingHorizontal:12,minHeight:46},
   tabs:{flexDirection:'row',alignItems:'center',borderTopColor:'#d9c6ba',borderTopWidth:StyleSheet.hairlineWidth,paddingVertical:8,paddingHorizontal:6},
   tab:{flex:1,gap:4,alignItems:'center',justifyContent:'center',minHeight:50},
   add:{width:52,height:52,borderRadius:26,alignItems:'center',justifyContent:'center',elevation:4},

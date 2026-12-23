@@ -66,8 +66,9 @@ export function OwnerAvatar({size=52}:{size?:number}){
   return <Avatar name="" owner demo={false} size={size}/>;
 }
 
-export function OwnerPhotoEditor(){
-  return <PhotoEditor name="" owner demo={false} summary="My profile"/>;
+type PhotoStatus={onBusy?:(busy:boolean)=>void;onError?:(error:boolean)=>void};
+export function OwnerPhotoEditor(props:PhotoStatus){
+  return <PhotoEditor name="" owner demo={false} summary="My profile" {...props}/>;
 }
 
 export function Avatar({name,demo,size=52,childId,initials,owner}:Props&{size?:number}) {
@@ -80,11 +81,12 @@ export function Avatar({name,demo,size=52,childId,initials,owner}:Props&{size?:n
     </View>;
 }
 
-export function PhotoEditor({name,demo,childId,initials,summary,detail,pin,onBusy,owner}:Props&{summary?:string;detail?:string;pin?:React.ReactNode;onBusy?:(busy:boolean)=>void}) {
+export function PhotoEditor({name,demo,childId,initials,summary,detail,pin,onBusy,onError,owner}:Props&PhotoStatus&{summary?:string;detail?:string;pin?:React.ReactNode}) {
   const portrait=usePortrait({name,demo,childId,owner});
   const mounted=React.useRef(true);
   React.useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false}},[]);
-  const [error,setError]=useState(false);
+  const [error,showError]=useState(false);
+  const setError=(failed:boolean)=>{showError(failed);onError?.(failed);};
   const [busy,setBusy]=useState(false);
   const narrow=useWindowDimensions().width<360;
   const title=portrait.source?'Change photo':'Add photo';
@@ -94,7 +96,7 @@ export function PhotoEditor({name,demo,childId,initials,summary,detail,pin,onBus
     try {
       const photo=await choosePortrait();
       if(photo&&mounted.current)portrait.save(photo);
-    }catch{setError(true);}
+    }catch{if(mounted.current)setError(true);}
     finally{if(mounted.current){setBusy(false);onBusy?.(false);}}
   };
   return <>
@@ -118,9 +120,12 @@ export function PhotoEditor({name,demo,childId,initials,summary,detail,pin,onBus
       </View>
       {pin}
     </View>
-    <Text accessibilityLiveRegion="polite" style={[s.label,{marginTop:10,color:error?'#923b41':'#675249'}]}>
-      {error?'Couldn’t open this photo. Try another image.':detail?'Change your photo by tapping the camera.':'Tap the camera to choose a photo.'}
-    </Text>
+    {(error||!owner)&&<Text accessibilityLiveRegion="polite" style={[s.label,{marginTop:10,color:error?'#923b41':'#675249'}]}>
+      {error?'Couldn’t open this photo. Try another image.':'Tap the camera to choose a photo.'}
+    </Text>}
+    {owner&&error&&<Pressable accessibilityRole="button" onPress={()=>setError(false)} style={s.btn}>
+      <Text style={s.label}>Keep profile as it was</Text>
+    </Pressable>}
   </>;
 }
 

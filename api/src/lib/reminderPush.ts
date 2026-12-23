@@ -76,11 +76,15 @@ async function dispatch(env:Env,now:number,send:Sender) {
       ORDER BY q.next_at,q.id LIMIT 100) AND state='pending' RETURNING *`)
     .bind(now+15*minute,now,now).all<Task>();
   if(!results.length)return;
-  const payload=results.map(t=>({
-    to:t.token,channelId:'foldkeepreminders',categoryId:'foldkeepcard',
-    title:'Fold & Keep',body:'A little reminder to send some love.',sound:'default',
-    ttl:3600,data:{id:t.entry_id,stamp:t.stamp,at:t.due_at},
-  }));
+  const payload=results.map(t=>{
+    const thanks=t.stamp==='thanks';
+    return {
+      to:t.token,channelId:'foldkeepreminders',categoryId:thanks?'foldkeepthanks':'foldkeepcard',
+      title:'Fold & Keep',body:thanks?'A little thank-you is due 💌':'A little reminder to send some love.',
+      sound:'default',ttl:3600,
+      data:{id:t.entry_id,at:t.due_at,stamp:thanks?'sent':t.stamp,...(thanks?{kind:'thanks'}:{})},
+    };
+  });
   let reports:Report[]=[];
   try {
     const response=await expo(env,send,'send',payload);

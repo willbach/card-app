@@ -1,3 +1,4 @@
+import type {ThankAlert} from './thankAlerts';
 export type Recipient = {
   name: string;
   address: string;
@@ -53,6 +54,18 @@ export function localDay(value: string) {
   const [year, month, day] = value.split('-').map(Number);
   const date = new Date(year, month - 1, day);
   if (date.getFullYear()===year && date.getMonth()===month-1 && date.getDate()===day) return date;
+}
+
+// Apply only to new selections. Existing overdue reminders still need to
+// appear in the planner and survive unrelated edits to their recipient.
+export function validReminderDate(value:string, original='', now=new Date()) {
+  if(!value)return true;
+  const day=localDay(value);
+  return !!day&&(value===original||day>=new Date(now.getFullYear(),now.getMonth(),now.getDate()));
+}
+
+export function activeDefault(date='',now=new Date()) {
+  return validReminderDate(date,'',now)?date:'';
 }
 
 function statusFor(due: Date, today: Date) {
@@ -132,7 +145,7 @@ export function postpone(today:Date, days:number, time:string){
   }
   return next;
 }
-export type Plan={entries:Entry[];custom:string[];defaults:[string,string][];time:string;enabled:boolean};
+export type Plan={thanks?:ThankAlert[];entries:Entry[];custom:string[];defaults:[string,string][];time:string;enabled:boolean};
 
 
 // Explicit allowlist for authenticated sync. The session's addresses, messages,
@@ -145,10 +158,79 @@ export function reminderSnapshot(plan:Plan) {
     const {name,month,day,lead}=person;
     return [{person:active.some(m=>m.list===birthdays)?{name,month,day,lead}:{name},memberships:active}];
   });
-  return JSON.stringify({entries,custom:plan.custom,time:plan.time,enabled:plan.enabled,defaults:plan.defaults});
+  const thanks=plan.thanks?.map(({id,reminderDate,later})=>({
+    id,reminderDate,later:later?{at:later.at,stamp:later.stamp}:undefined
+  }));
+  return JSON.stringify({entries,custom:plan.custom,time:plan.time,enabled:plan.enabled,defaults:plan.defaults,thanks});
 }
 export function restoreSnapshot(value:string):Plan {
   const plan=JSON.parse(value) as Plan;
   return {...plan,entries:plan.entries.map(e=>({...e,person:{...blank(),...e.person}}))};
 }
 
+
+// Add calendar days to a future scheduled instant (including a snooze), or
+// use the usual reminder hour when postponing an already-due reminder.
+export function delayReminder(now:Date,due:Date|undefined,days:number,time:string){
+  if(!due||+due<=+now)return postpone(now,days,time);
+  const next=new Date(due);
+  next.setDate(next.getDate()+days);
+  return next;
+}
+
+export function thankDue(date:string,time:string,scheduled?:number,edited?:number){
+  const day=localDay(date);
+  if(!day)return;
+  return new Date(Math.max(+localTime(day,time),scheduled??0,edited??0));
+}
+
+// These are planner edits, not card metadata. Only explicit additions made
+// during a guest's scan can travel through the in-memory sign-up handoff.
+export type RecipientEdit={list:string;person:Recipient;date?:string;customDefault?:string};
+
+// Carry only lists explicitly chosen for the saved scan. Resolve a matching
+// account title before merging so its default and existing members win.
+export function matchGuestLists(lists:string[],edits:RecipientEdit[]){
+  const titles=new Map(lists.map(name=>[keyFor(name),name]));
+  const created=new Map<string,string>();
+  const resolved=edits.map(edit=>{
+    const key=keyFor(edit.list);
+    const title=titles.get(key);
+    if(title)return {...edit,list:title};
+    if(edit.customDefault!==undefined){
+      titles.set(key,edit.list);
+      created.set(edit.list,activeDefault(edit.customDefault));
+    }
+    return edit;
+  });
+  return {resolved,created};
+}
+
+export function putRecipient(entries:Entry[],edit:RecipientEdit,id:()=>string,original?:Entry) {
+  const {list,person:details,date}=edit;
+  const existing=original??entries.find(e=>keyFor(e.person.name)===keyFor(details.name));
+  const person={...details,name:details.name.trim(),address:details.address.trim(),notes:details.notes.trim()};
+  const memberships=existing?.memberships??[];
+  const previous=memberships.find(m=>m.list===list);
+  if(!person.name||(list===birthdays?!validBirthday(person):!validReminderDate(date??'',previous?.reminderDate)))return;
+  const reminderDate=list===birthdays?undefined:date||undefined;
+  const changed=list===birthdays?existing?.person.month!==person.month||existing?.person.day!==person.day||existing?.person.lead!==person.lead
+    :previous?.reminderDate!==reminderDate;
+  const membership={list,id:previous&&!changed?previous.id:id(),sent:previous?.sent??'',
+    reminderDate,later:changed?undefined:previous?.later};
+  const next={person,memberships:previous?memberships.map(m=>m===previous?membership:m):[...memberships,membership]};
+  return existing?entries.map(e=>e===existing?next:e):[...entries,next];
+}
+
+export function importRecipients(existing:Entry[],edits:RecipientEdit[],id:()=>string){
+  let entries=existing;
+  for(const {list,person:p,date} of edits){
+    const original=entries.find(e=>keyFor(e.person.name)===keyFor(p.name));
+    if(original?.memberships.some(m=>keyFor(m.list)===keyFor(list)))continue;
+    const person={...blank(p.name),...original?.person};
+    if(list===birthdays)Object.assign(person,{month:p.month,day:p.day,lead:p.lead});
+    else if(!person.address)person.address=p.address;
+    entries=putRecipient(entries,{list,person,date:activeDefault(date)},id,original)??entries;
+  }
+  return entries;
+}

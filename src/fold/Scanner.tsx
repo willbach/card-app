@@ -1,3 +1,6 @@
+import type {RecipientFormHandle} from './Sending';
+import {keyFor,type RecipientEdit} from './planner';
+import {senderNames} from './senders';
 import {acceptFaces,canChooseFold,faceLabels,insideActions,savedFaces} from './scanFaces';
 import {sampleDrafts,draftError,draftLabel} from './sampleDrafts';
 import type {DraftRef} from './localDrafts';
@@ -6,6 +9,7 @@ import {HintTarget} from './Hints';
 import type {AlbumBackup} from './Covers';
 import {byline} from './artwork';
 import {confirmBack} from './confirmBack';
+import {useCollectionOffset} from './collectionOffset';
 import {useEdgeBack} from './EdgeBack';
 import {CardPhoto} from './CardPhoto';
 import {randomUUID} from 'expo-crypto';
@@ -179,7 +183,7 @@ export default function Scanner({
   suspended=false, resumeId,saveExit,guestSave,
 }: {
   setBackground:(color:string)=>void;
-  guestSave?:(scan:Snapshot,draft:DraftRef)=>void;
+  guestSave?:(scan:Snapshot,draft:DraftRef,items:RecipientEdit[])=>void;
   resumeId?:string;saveExit?:(cloud:boolean)=>void;
   existing?:Card;
   initialAlbum?:string;
@@ -190,6 +194,7 @@ export default function Scanner({
   route: (name: string, card: Card) => void;
 }) {
   const { height, width } = useWindowDimensions();
+  const keyboardOffset=useCollectionOffset();
   const book=useBook();
   const albums=useAlbums();
   const [scanId,changeId]=useState(()=>resumeId??randomUUID());
@@ -210,6 +215,17 @@ export default function Scanner({
   const [queue,setQueue]=useState<Card[]>(start?.queue??[]);
   const [position,setPosition]=useState(start?.position??0);
   const current=queue[position];
+  const listForm=useRef<RecipientFormHandle>(null);
+  const added=useRef(new Map<string,RecipientEdit[]>());
+  const remember=(id:string)=>guestSave?(edit:RecipientEdit)=>{
+    const others=(added.current.get(id)??[]).filter(old=>old.list!==edit.list||keyFor(old.person.name)!==keyFor(edit.person.name));
+    added.current.set(id,[...others,edit]);
+  }:undefined;
+  const recipientEdits=(scan:Snapshot)=>scan.completed.flatMap(card=>{
+    if(card.sent||card.format==='artwork')return [];
+    const names=senderNames(card).map(keyFor);
+    return (added.current.get(defer?card.id:'draft')??[]).filter(item=>names.includes(keyFor(item.person.name)));
+  });
   const queued=queue.length;
   const progressText=[count?count+' saved':'',queued?queued+' queued':''].filter(Boolean).join(' · ');
   const [discard,setDiscard]=useState<'start'|'close'|'photo'|'queue'|'partial'|null>(null);
@@ -322,7 +338,7 @@ export default function Scanner({
           contentContainerStyle={{padding:22,gap:14}} accessibilityViewIsModal>
           <Text style={s.title}>Save your scan</Text>
           <Text style={[s.text,{textAlign:'center'}]}>Create an account or sign in to save to your collection. Or keep a draft on this device.</Text>
-          <Pressable accessibilityRole="button" style={[filled(),{padding:14,borderRadius:32}]} disabled={pausing} onPress={()=>{if(snapshot.current){setAccountScan(null);guestSave?.(accountScan,{id:scanId,data:snapshot.current});}}}>
+          <Pressable accessibilityRole="button" style={[filled(),{padding:14,borderRadius:32}]} disabled={pausing} onPress={()=>{if(snapshot.current){setAccountScan(null);guestSave?.(accountScan,{id:scanId,data:snapshot.current},recipientEdits(accountScan));}}}>
             <Text style={[s.buttonLabel,{textAlign:"center"}]}>Create an account to save</Text>
           </Pressable>
           <Pressable accessibilityRole="button" disabled={pausing} style={[s.outline,{padding:12,borderRadius:28,borderColor:accent()}]} onPress={saveLocal}>
@@ -345,17 +361,20 @@ export default function Scanner({
       </View>
     </Modal>}
   </>;
+  // Settings covers the scanner without losing the in-progress scan. Release
+  // the camera while hidden and wait for a fresh frame after it remounts.
+  React.useLayoutEffect(()=>{if(suspended)setReady(false);},[suspended]);
   // Expo Web announces the stream before the video has a usable frame.
   // Wait for that frame so an immediate shutter tap can't produce a blank file.
   useEffect(()=>{
-    if(Platform.OS!=='web'||!live)return;
+    if(Platform.OS!=='web'||!live||suspended)return;
     const video=(cameraFrame.current as unknown as HTMLElement|null)?.querySelector('video');
     if(!video)return;
     const firstFrame=()=>{if(video.readyState>=2&&video.videoWidth&&video.videoHeight)setReady(true);};
     firstFrame();
     video.addEventListener('loadeddata',firstFrame);
     return ()=>video.removeEventListener('loadeddata',firstFrame);
-  },[live]);
+  },[live,suspended]);
   const captureFormat=newFold??format;
   const labels = faceLabels(captureFormat);
   const canFold=canChooseFold(format,faces);
@@ -397,6 +416,7 @@ export default function Scanner({
     scroll.current?.scrollTo({ y: 0, animated: false });
   };
   function reset(next: 'choose' | 'lens') {
+    added.current.delete('draft');
     setIndex(0);
     setFaces([]);
     setOriginals(null);
@@ -435,6 +455,10 @@ export default function Scanner({
       scroll.current?.scrollTo({y:0,animated:true});
       return;
     }
+    if(listForm.current)listForm.current.submit(advanceCard);
+    else advanceCard();
+  }
+  function advanceCard(){
     if(position+1<queued){showDetails(position+1);return;}
     if(lock.current)return;
     const batchCards=queue.map(card=>({...card,...normalizeSenders(card),
@@ -628,12 +652,17 @@ export default function Scanner({
       setBusy(false);
     }
   }
-  async function save() {
+  function save() {
     if (lock.current || !draft) return;
     if (!existing&&!validDate(draft.date)) {
       Alert.alert('Check the date', 'Enter a year or a full date in YYYY-MM-DD format.');
       return;
     }
+    if(listForm.current)listForm.current.submit(()=>commit(draft));
+    else void commit(draft);
+  }
+  async function commit(draft:Card){
+    if(lock.current)return;
     lock.current = true;
     setBusy(true);
     try {
@@ -689,7 +718,7 @@ export default function Scanner({
     }
   }
   if(discard==='photo'&&preview!==null) {
-    return <View style={s.confirm}>
+    return <ScrollView contentContainerStyle={s.confirmScroll}>
       <Ionicons name="trash-outline" size={40} color="#934952"/>
       <Text style={s.title}>Delete this photo?</Text>
       <Text style={[s.text,{textAlign:'center'}]}>You can undo until you replace {faces[preview].label}. All other photos and details will stay as they are.</Text>
@@ -697,9 +726,9 @@ export default function Scanner({
         <Button text="Keep photo" press={()=>setDiscard(null)}/>
         <Button text="Delete photo" outline press={()=>replacePhoto(true)}/>
       </View>
-    </View>;
+    </ScrollView>;
   }
-  if(discard==='queue')return <View style={s.confirm}>
+  if(discard==='queue')return <ScrollView contentContainerStyle={s.confirmScroll}>
     <Ionicons name="albums-outline" size={40} color={accent()}/>
     <Text style={s.title}>Discard this batch?</Text>
     <Text style={[s.text,{textAlign:'center'}]}>You’ll lose {queued} unsaved {queued===1?'card':'cards'} and their details. Previously saved cards will stay in your collection.</Text>
@@ -708,9 +737,9 @@ export default function Scanner({
       <Button text="Keep batch" outline press={()=>setDiscard(null)}/>
       <Button text="Discard batch" outline press={abandon}/>
     </View>
-  </View>;
+  </ScrollView>;
   if (discard) {
-    return <View style={s.confirm}>
+    return <ScrollView contentContainerStyle={s.confirmScroll}>
       <Ionicons name="albums-outline" size={40} color={accent()}/>
       <Text style={s.title}>Discard this scan?</Text>
       <Text style={[s.text,{textAlign:'center'}]}>You’ll lose these photos and unsaved details.{queued?' Your queued cards will stay in the batch.':''}</Text>
@@ -723,7 +752,7 @@ export default function Scanner({
             if(discard==='start')reset('lens');else if(discard==='partial')reset('choose');else abandon();
           }}/>
       </View>
-    </View>;
+    </ScrollView>;
   }
   if(stage==='lens'&&art&&pending)return <>
     {strip}
@@ -810,7 +839,7 @@ export default function Scanner({
             <Image source={source(pending.edit?.photo??pending.original)} cachePolicy="none" contentFit="contain"
               style={{width:rotated?viewfinder.height:viewfinder.width,height:rotated?viewfinder.width:viewfinder.height,
                 transform:[{rotate:angle}]}}/>
-          ):live ? (
+          ):live ? !suspended&&(
             <View ref={cameraFrame} style={StyleSheet.absoluteFill}>
             <CameraView
               ref={camera}
@@ -856,7 +885,7 @@ export default function Scanner({
             ))}
           </View>}
         </View>
-        <ScrollView style={compact?{width:'46%',maxWidth:310,flexGrow:0}:{flexGrow:0}}
+        <ScrollView style={compact?{width:'46%',maxWidth:310,flexGrow:0}:{flexGrow:0,maxHeight:'52%'}}
           contentContainerStyle={{flexGrow:1,gap:compact?4:7,justifyContent:'center'}}>
         {guide&&offerPair&&<View style={s.pairChoice}>
           {['One page','Both pages'].map((name,i)=><Pressable key={name}
@@ -960,23 +989,14 @@ export default function Scanner({
   }
   return (
     <>
-    <KeyboardAvoidingView style={[{ flex: 1 },(crop!==null||preview!==null)&&{display:'none'}]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView keyboardVerticalOffset={keyboardOffset} style={[{ flex: 1 },(crop!==null||preview!==null)&&{display:'none'}]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       {strip}
       {stage !== 'saved' && (
-          <View style={[s.line,{marginHorizontal:12,paddingTop:6}]}>
-            <Pressable onPress={back} accessibilityRole="button" accessibilityLabel="Back" style={s.back}>
-              <Ionicons name="chevron-back" size={27} color={colors.ink} />
-            </Pressable>
-            <Image
-              source={images.mark}
-              style={{ width: 42, height: 46 }}
-              contentFit="contain"
-              cachePolicy="none"
-            />
-            <Text style={s.brand}>
-              Fold <Text style={{ color: colors.pink, fontFamily: fonts.italic }}>&amp;</Text> Keep
-            </Text>
-          </View>
+        <Pressable onPress={back} accessibilityRole="button" accessibilityLabel="Back"
+          style={[s.line,{alignSelf:'flex-start',paddingHorizontal:12}]}>
+          <Ionicons name="chevron-back" size={23} color={colors.ink} />
+          <Text style={s.text}>Back</Text>
+        </Pressable>
         )}
       <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={s.wrap}>
         {stage==='choose'&&choosingType?<>
@@ -1066,7 +1086,7 @@ export default function Scanner({
             {!validDate(current.date)&&<Text accessibilityRole="alert" style={[s.small,{color:'#913E46'}]}>Enter a year or a valid date in YYYY-MM-DD format.</Text>}
             {/* Earlier cards in this batch are available for name suggestions
                 before the batch is committed to People. */}
-            <Organize cards={cards.concat(queue.slice(0,position))} card={current}
+            <Organize key={current.id} cards={cards.concat(queue.slice(0,position))} card={current} formRef={listForm} onListSave={remember(current.id)}
               onChange={card=>setQueue(old=>old.map((item,i)=>i===position?card:item))}/>
           </View>
         ) : stage === 'review' ? (
@@ -1179,7 +1199,7 @@ export default function Scanner({
             {defer&&<Text style={[s.text,{textAlign:'center'}]}>Add details after you finish scanning this batch.</Text>}
             {!defer&&draft && (
               <View pointerEvents={busy ? 'none' : 'auto'}>
-                <Organize cards={cards} card={draft} onChange={setDraft} />
+                <Organize cards={cards} card={draft} onChange={setDraft} formRef={listForm} onListSave={remember(draft.id)} />
               </View>
             )}
             </>}
@@ -1257,6 +1277,7 @@ const s = StyleSheet.create({
   take:{flex:1,borderRadius:25,minHeight:50,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:6,backgroundColor:colors.paper},
   gallery:{flex:.84,borderRadius:25,minHeight:50,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:6,borderColor:'#FFE9DE',borderWidth:1},
   paused:{borderRadius:16,backgroundColor:'#F3E4DA',padding:12,gap:8},
+  confirmScroll:{flexGrow:1,paddingHorizontal:24,paddingVertical:12,justifyContent:'center',alignItems:'center',gap:15},
   confirm:{flex:1,paddingHorizontal:24,justifyContent:'center',alignItems:'center',gap:15},
   wrap: {
     width: '100%',

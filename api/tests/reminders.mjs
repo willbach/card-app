@@ -143,5 +143,51 @@ try {
   const renewed=await DB.prepare('SELECT rollover_at FROM reminder_plans WHERE user_id=?').bind('c').first('rollover_at');
   assert(renewed>next);
   assert.equal(pushes.length,6,'never dispatch expired birthdays after cold start');
+  // The actual Expo serializer must keep thank-you content out of the plan.
+  const thanksId=crypto.randomUUID();
+  const thanks={id:thanksId,reminderDate:'2030-07-07',privateText:'PRIVATE'};
+  const projected=reminderSnapshot({...mobile,entries:[],thanks:[thanks]});
+  assert(!projected.includes('PRIVATE'));
+  const notePlan={...JSON.parse(projected),version:0,zone:'Europe/Lisbon'};
+  assert.deepEqual(notePlan.thanks,[{id:thanksId,reminderDate:'2030-07-07'}]);
+  const firstAt=Date.parse('2030-07-07T08:00:00Z');
+  assert.equal(project(notePlan,now).events[0].at,firstAt);
+  for(const invalid of [{...thanks},{id:'a person',reminderDate:date},
+    {id:thanksId,reminderDate:'2027-02-29'},
+    {id:thanksId,reminderDate:date,later:{at:now,stamp:'2027-2-2'}}]){
+    await request('notes','PUT',{...notePlan,thanks:[invalid]},400);
+  }
+  await request('notes','PUT',{...notePlan,entries:[{person:{name:'Kai'},
+    memberships:[{list:'Trip',sent:'',id:thanksId}]}]},400);
+  const {thanks:omitted,...legacy}=await request('notes','PUT',notePlan);
+  await register('notes');
+  let current=await request('notes','PUT',legacy);
+  assert.deepEqual(current.thanks,omitted);
+  const update=async thanks=>{current=await request('notes','PUT',{...current,thanks});};
+  const moved={id:thanksId,reminderDate:'2030-07-08'},due=firstAt+86400000;
+  await update([moved]);
+  const start=pushes.length;
+  await tick(firstAt);await tick(due-1);
+  assert.equal(pushes.length,start);
+  await Promise.all([tick(due),tick(due)]);
+  assert.equal(pushes.length,start+1);
+  const payload=pushes.at(-1);
+  assert.equal(payload.categoryId,'foldkeepthanks');
+  assert.equal(payload.body,'A little thank-you is due 💌');
+  assert.deepEqual(payload.data,{id:thanksId,kind:'thanks',stamp:'sent',at:due});
+  receiptError=false;
+  await tick(due+16*60000);
+  assert.equal(await DB.prepare('SELECT state FROM reminder_push WHERE entry_id=?').bind(thanksId).first('state'),'delivered');
+  await update([{...moved,later:{stamp:'sent',at:due+3600000}}]);
+  await tick(due+3600000);
+  assert.equal(pushes.length,start+2);
+  assert.equal(pushes.at(-1).data.at,due+3600000);
+  await update([{...moved,later:{stamp:'sent',at:due+7200000}}]);
+  await update([]);
+  await tick(due+7200000);
+  await update([moved]);
+  await tick(due+7200001);
+  assert.equal(pushes.length,start+2,'clearing cancels a snooze and reverting a date does not duplicate');
+  await register('notes','DELETE');
   console.log('Reminder tests passed: planner, auth, local D1, cancellation, receipts, concurrency, retry, rollover and DST.');
 } finally { await mf.dispose(); }

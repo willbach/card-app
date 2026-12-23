@@ -1,6 +1,7 @@
 import type { ImageSourcePropType } from 'react-native';
 
-export type IndividualNote = {name:string;sent:boolean;draft?:string};
+export type ThankReminder = {id:string;date:string;laterAt?:number};
+export type IndividualNote = {name:string;sent:boolean;draft?:string;thankReminder?:ThankReminder};
 export type Artist = {id?:string;name:string};
 export type Card = {
   id: string;
@@ -35,6 +36,7 @@ export type Card = {
   individualNotes?: IndividualNote[];
   gift: string;
   reminder?: string;
+  thankReminder?: ThankReminder;
   draft?: string;
 };
 

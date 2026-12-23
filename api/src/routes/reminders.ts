@@ -21,6 +21,19 @@ app.put('/',async c=>{
   if(!parsed.success) return c.json({error:'Invalid reminder plan'},400);
   const uid=getUserId(c),version=parsed.data.version;
   const plan={...parsed.data,version:version+1};
+  // A pre-thank-you client doesn't know this field. Only an explicit []
+  // cancels all thank-yous. The version guard below also protects this read.
+  if(version>0&&plan.thanks===undefined){
+    const previous=await c.env.DB.prepare('SELECT snapshot FROM reminder_plans WHERE user_id=? AND version=?')
+      .bind(uid,version).first<string>('snapshot');
+    if(previous){
+      const notes=JSON.parse(previous).thanks;
+      if(notes?.length){
+        plan.thanks=notes;
+        if(!planSchema.safeParse(plan).success)return c.json({error:'Invalid reminder plan'},400);
+      }
+    }
+  }
   const {events,rollover}=project(plan,Date.now());
   const args=[JSON.stringify(plan),JSON.stringify(events),rollover,uid];
   // Guard first insert separately. An obsolete client cannot create a missing

@@ -1,3 +1,4 @@
+import {useCollectionOffset} from './collectionOffset';
 import {HintTarget} from './Hints';
 import {byline,ageAt,childMemories} from './artwork';
 import {confirmBack} from './confirmBack';
@@ -9,10 +10,13 @@ import {tracking} from '../lib/tourTracking';
 import {deletionNotice,finishDeletion} from '../lib/accountDeletion';
 import {deleteAccount,freeMembership} from '../lib/api';
 import {CardPhoto} from './CardPhoto';
-import ThankTracker,{NoteMode,NoteProgress,SentCheck} from './ThankTracker';
-import {activeNotes,individual,editNote,outstanding} from './senders';
+import ThankTracker,{ThankDate,NoteMode,NoteProgress,SentCheck} from './ThankTracker';
+import {activeNotes,individual,editNote,outstanding,activeReminders} from './senders';
+import {pendingOrder} from './thankOrder';
+import {thankDue} from './planner';
+import {useThankSchedule,type RecipientFormHandle} from './Sending';
 import {useBook} from './Drafts';
-import {accent,preferences,updatePreferences,usePreferences} from './preferences';
+import {accent,preferences,updatePreferences,usePreferences,savePreferences} from './preferences';
 import React, { useState } from 'react';
 import { Image, type ImageSource } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -22,7 +26,9 @@ import {
 } from 'react-native';
 import { Card, images, colors, fonts } from './shared';
 import { correspondents, peopleNames, greeting, normalizeSenders, person, cardByline, senderNames, updatedDraft } from './senders';
-import {ReminderSettings} from './Sending';
+import {ReminderSettings,type ReminderSettingsHandle} from './Sending';
+import {catalogId} from './draftBook';
+import {saveSettings,type SaveResult} from './saveSettings';
 import EditDetails from './EditDetails';
 import {usePortraitCatalog} from './PersonPhotos';
 import {Avatar, PhotoEditor, OwnerPhotoEditor} from './PersonPhotos';
@@ -76,14 +82,8 @@ function Bar({ title, back, right }: { title: string; back: () => void; right?: 
   </View>;
 }
 
-function Brand({ route, title, caption }: { route: Props['route']; title: string; caption?: string }) {
-  const size=Math.max(22,Math.min(38,(useWindowDimensions().width-146)/5.65));
+function SectionTitle({ title, caption }: { title: string; caption?: string }) {
   return <>
-    <View style={[s.line, { marginBottom: 14 }]}>
-      <Image source={images.mark} style={{ width: 43, height: 58 }} contentFit="contain" />
-      <Text style={[s.title,s.fill,{fontSize:size}]} numberOfLines={1} adjustsFontSizeToFit>Fold <Text style={{ color: colors.pink, fontFamily: fonts.italic }}>&amp;</Text> Keep</Text>
-      <Tool icon="settings-outline" label="Settings" press={() => route('settings')} />
-    </View>
     <Text style={s.title}>{title}</Text>
     {caption && <Text style={[s.italic, { marginBottom: 12 }]}>{caption}</Text>}
   </>;
@@ -121,7 +121,7 @@ function FirstVisit({route, directory=false}: { route: Props['route']; directory
   const compact=height<700;
   const size=Math.min(290,width*.7,height*(compact?.24:.31));
   return <>
-    <Brand title={directory?'People':'Your memories'} route={route} />
+    <SectionTitle title={directory?'People':'Your memories'} />
     <View style={{paddingTop:height*(compact?.02:.08)}}>
       <View style={{alignSelf:'center',marginBottom:height*(compact?.014:.03)}}>
         <Svg width={size} height={size*160/220} viewBox="0 0 220 160" aria-hidden={true}>
@@ -161,7 +161,7 @@ function Gallery({ data, cards, route, update }: Props) {
       filter===2&&c.format==='artwork'||filter===3&&c.favorite) &&
     [...(c.format==='artwork'?[c.artist,c.medium]:senderNames(c)),person(c),c.recipient,c.title,...memberships(c).map(label),c.date,c.gift,c.occasion,c.event,c.relationship,...(c.tags??[]),c.memory,(!memberships(c).length?'Other':'')].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   return <>
-    <Brand title="Memories" route={route} />
+    <SectionTitle title="Memories" />
     <HintTarget screen="cards"><View style={[s.line, s.input, { borderRadius: 28, paddingVertical: 0 }]}>
       <Glyph icon="search-outline" color={accent()} />
       <TextInput autoFocus={data === 'search'} value={query} onChangeText={search} style={[s.text, s.fill, { minHeight: 44 }]}
@@ -309,7 +309,7 @@ function Albums({ data, cards, route, update }: Props) {
     </Pressable>}
   </>;
   return <>
-    <Brand title="Your albums" caption={fresh?"Every collection starts with a memory.":"Keep cards and artwork together."} route={route}/>
+    <SectionTitle title="Your albums" caption={fresh?"Every collection starts with a memory.":"Keep cards and artwork together."}/>
     {picker}
     {childAlbums&&<ChildPicker albums={names}/>}
     {childAlbums&&filter?.length===1?
@@ -436,7 +436,7 @@ function People({ data, cards, route }: Props) {
       if(group){savePeople();open('groups');}
     };
     return <>
-      <Brand title="People" route={route} />
+      <SectionTitle title="People" />
       <View style={{flexDirection:'row',alignItems:'center',gap:12,marginBottom:6}}>
         {(['groups','sort'] as const).map(panel=>{
           const group=panel==='groups';
@@ -514,11 +514,13 @@ function Thanks({ data, cards, route, update }: Props) {
   const [direction,setDirection]=useState(data==='sent'?2:0);
   const all = cards.filter(c => !c.sent && c.thank);
   const done = all.filter(c => c.thanked).length;
-  const list = all.filter(c => c.thanked === !!tab);
+  const schedule=useThankSchedule();
+  const order=tab?undefined:pendingOrder(all.filter(c=>!c.thanked),schedule,activeReminders,thankDue);
+  const list=order?.cards??all.filter(c=>c.thanked);
   const total=all.reduce((count,c)=>count+(individual(c)?senderNames(c).length:1),0);
   const sent=total-all.reduce((count,c)=>count+outstanding(c),0);
   return <>
-    <Brand title="Thank-you notes" route={route} />
+    <SectionTitle title="Thank-you notes" />
     <View style={s.box}>
       <Text style={s.sub}>{sent} of {total} sent</Text>
       <View style={{ marginTop: 10, backgroundColor: colors.paper, borderRadius: 8 }}>
@@ -532,12 +534,12 @@ function Thanks({ data, cards, route, update }: Props) {
       <Pressable style={[s.fill, s.line]} accessibilityRole="button" accessibilityLabel={'Open '+c.title} onPress={() => route('viewer', c)}>
         <CardPhoto photo={c.images[0]} width={52} height={70}/>
         <View style={s.fill}><Text style={s.sub} numberOfLines={2}>{person(c)}</Text><Text style={s.italic}>{c.gift || c.title}</Text>
-          {!!c.reminder && !tab && <Text style={s.small}>Reminder · {c.reminder}</Text>}
+          {!!c.reminder && !tab && <Text style={s.small}>Previous note · {c.reminder}</Text>}
         </View>
       </Pressable>
       </View>
       <NoteMode card={c} update={update}/>
-      <ThankTracker card={c} update={update}/>
+      <ThankTracker card={c} update={update} order={order}/>
       <View style={[s.line,{justifyContent:'space-between',gap:4,flexWrap:'wrap'}]}>
         <EditDetails card={c} press={()=>route('details',c)}/>
         <Pressable accessibilityRole="button" accessibilityLabel={person(c)?'Write a thank you to '+person(c):'Write a thank you'}
@@ -566,9 +568,10 @@ function Details({ data, cards, route, update }: Props) {
   const albums=useAlbums();
   const [draftCard, set] = useState<Card>(() => cards.find(c => c.id === data?.id) ?? cards[0]);
   const original=React.useRef(draftCard);
+  const listForm=React.useRef<RecipientFormHandle>(null);
   const previousScreen=()=>{
     const leave=()=>route('back');
-    if(!confirmBack(draftCard!==original.current,leave))leave();
+    if(!confirmBack(draftCard!==original.current||!!listForm.current,leave))leave();
   };
   // Scan replacements commit separately. Keep unsaved metadata, but never
   // overwrite a newly saved photo with a stale copy from this form.
@@ -577,6 +580,10 @@ function Details({ data, cards, route, update }: Props) {
   const [invalid, setInvalid] = useState(false);
   const save = (draft = false) => {
     if (!validDate(card.date)) { setInvalid(true); return; }
+    if(listForm.current)listForm.current.submit(()=>commit(draft));
+    else commit(draft);
+  };
+  const commit = (draft:boolean) => {
     const previous = cards.find(c => c.id === card.id) ?? card;
     const {card:saved,created}=albums.fileArtwork({ ...card, ...normalizeSenders(card), draft: updatedDraft(previous, card),
       recipient: card.recipient?.trim(), title: card.title.trim() || (card.format==='artwork'?'Artwork':'New card'),
@@ -591,7 +598,7 @@ function Details({ data, cards, route, update }: Props) {
     <Bar title={card.format==='artwork'?'Artwork details':'Card details'} back={previousScreen} />
     <HintTarget screen="details"><Summary card={card} route={route} /></HintTarget>
     <Action label="Edit scans" secondary press={()=>route('scans',card)}/>
-    <Organize cards={cards} card={card} onChange={set} />
+    <Organize cards={cards} card={card} onChange={set} formRef={listForm} />
     {card.thank&&!card.sent&&<Action label="Write a thank-you" secondary press={() => save(true)} />}
     {invalid&&!validDate(card.date)&&<Text style={s.small}>Check the date or year above before saving.</Text>}
     <Action label="Save changes" press={() => save()} />
@@ -599,7 +606,17 @@ function Details({ data, cards, route, update }: Props) {
 }
 
 function Draft({ name, data, cards, route, update }: Props) {
-  const c = cards.find(card => card.id === data?.id) ?? cards[0];
+  const [manual,setManual]=useState(false);
+  const current=usePreferences();
+  const c = cards.find(card => card.id === data?.id);
+  if(!c)return <Bar title="Note unavailable" back={()=>route('thanks')}/>;
+  if(!current.suggestions&&!manual)return <>
+    <Bar title="Settings" back={()=>name==='thanksDraft'?route('thanks',c.thanked?'sent':undefined):route('details',c)}/>
+    <Text style={s.group}>Privacy</Text>
+    <SuggestionSetting/>
+    <Text style={s.italic}>Turn on suggestions to continue with a sample, or write your own note. Existing drafts stay as you wrote them.</Text>
+    <Action label="Write without suggestions" secondary press={()=>setManual(true)}/>
+  </>;
   const suggestion = 'Thank you for ' + (c.gift ? 'the lovely ' + c.gift : 'your lovely card') +
     '. It was so thoughtful of you and really made my day.';
   const direct=name==='thanksDraft';
@@ -630,29 +647,33 @@ function Draft({ name, data, cards, route, update }: Props) {
     <EditDetails card={c} press={()=>route('details',saveDraft())} />
     <NoteMode card={c} update={update}/>
     {split?<><NoteProgress card={c}/>
-      {activeNotes(c).map(note=><View key={note.name} style={{marginVertical:6}}>
+      {activeNotes(c).sort((a,b)=>data?.reminderId?
+        Number(b.thankReminder?.id===data.reminderId)-Number(a.thankReminder?.id===data.reminderId):0)
+        .map(note=><View key={note.name} style={{marginVertical:6}}>
         <Text style={s.sub}>{note.name}</Text>
         <Text style={s.small}>{preferences.suggestions&&note.draft===undefined?'Sample suggestion':'Your draft'}</Text>
         {editor(note.draft??initial('Dear '+note.name+','),'Thank-you draft for '+note.name,
           draft=>update(editNote(c,note.name,{draft})))}
         <SentCheck label={'Thank-you sent to '+note.name} checked={note.sent}
           toggle={()=>update(editNote(c,note.name,{sent:!note.sent}))}/>
+        <ThankDate card={c} update={update} name={note.name}/>
       </View>)}
     </>:<>
       <Text style={s.sub}>{preferences.suggestions&&c.draft===undefined?'Sample suggestion':'Your draft'}</Text>
       {editor(shared,'Thank-you draft',draft=>update({...c,draft}))}
-      {senderNames(c).length>1&&<SentCheck label="Thank-you sent" checked={c.thanked} toggle={()=>update({...c,thanked:!c.thanked})}/>}
+      <SentCheck label="Thank-you sent" checked={c.thanked} toggle={()=>update({...c,thanked:!c.thanked})}/>
+      <ThankDate card={c} update={update}/>
     </>}
     <Text style={s.small}>Touch and hold the text to select and copy it.</Text>
     <Action label="Done" press={done} />
   </>;
 }
 
-function Profile() {
+function Profile(props:{onBusy:(busy:boolean)=>void;onError:(error:boolean)=>void}) {
   const {user} = useAuthContext();
   const name = [user?.firstName, user?.lastName].filter(Boolean).join(' ');
   return <View style={[s.box,{backgroundColor:'#F7EAE1',marginBottom:0}]}>
-    <PhotoEditor owner demo={false} name="" summary={name || 'My profile'} detail={user?.email || undefined}/>
+    <PhotoEditor {...props} owner demo={false} name="" summary={name || 'My profile'} detail={user?.email || undefined}/>
   </View>;
 }
 
@@ -752,11 +773,62 @@ function AccountActions() {
   </>;
 }
 
+function SuggestionSetting(){
+  const {suggestions}=usePreferences();
+  return <>
+    <View style={[s.row,s.line]}>
+      <Text style={[s.fill,s.text]}>Draft suggestions</Text>
+      <Switch accessibilityLabel="Draft suggestions" value={suggestions} onValueChange={value=>updatePreferences({suggestions:value})}
+        trackColor={{true:accent()}}/>
+    </View>
+    <Text style={s.small}>Uses sample wording for new drafts. No messages are submitted to AI.</Text>
+  </>;
+}
+
+const saveMessages:Record<SaveResult,string>={
+  saved:'Changes saved.',session:'Changes saved for this session.',
+  loading:'Still loading your settings. Try again in a moment.',
+  catalog:'Couldn’t confirm your profile and album settings. Check your connection and try again.',
+  reminders:'Check your reminder settings and try saving again.',
+  preferences:'Couldn’t save your preferences on this device. Please try again.',
+};
+
 function Settings({ route }: Props) {
   const admin=useAdminTools();
   const book=useBook();
   const {childAlbums,setChildAlbums}=useAlbums();
   const current = usePreferences();
+  const {photos}=usePortraitCatalog();
+  const [photoBusy,onBusy]=useState(false);
+  const [photoError,onError]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [result,report]=useState<SaveResult>();
+  const reminders=React.useRef<ReminderSettingsHandle>(null);
+  const revision=React.useRef(0);
+  const pending=React.useRef(false);
+  const changed=React.useCallback(()=>{revision.current++;report(undefined);},[]);
+  React.useLayoutEffect(changed,[current.theme,current.reduceMotion,current.suggestions,childAlbums,photos,photoBusy,photoError,changed]);
+  const success=result==='saved'||result==='session';
+  React.useEffect(()=>{
+    if(!success)return;
+    const timeout=setTimeout(()=>report(undefined),3500);
+    return ()=>clearTimeout(timeout);
+  },[success]);
+  const save=async()=>{
+    if(pending.current||photoBusy||photoError)return;
+    const start=revision.current;
+    pending.current=true;
+    setSaving(true);
+    report(undefined);
+    try{
+      const status=await saveSettings(book,catalogId,savePreferences,
+        ()=>reminders.current?.save()??Promise.resolve(false));
+      if(revision.current===start)report(status);
+    }finally{
+      pending.current=false;
+      setSaving(false);
+    }
+  };
   const change = updatePreferences;
   const toggle = (label: string, key: 'suggestions'|'reduceMotion') =>
     <View style={[s.row,s.line]}>
@@ -765,7 +837,7 @@ function Settings({ route }: Props) {
     </View>;
   return <>
     <Bar title="Settings" back={() => route('home')} />
-    {book.cloud ? <Profile/> : <OwnerPhotoEditor/>}
+    {book.cloud ? <Profile onBusy={onBusy} onError={onError}/> : <OwnerPhotoEditor onBusy={onBusy} onError={onError}/>}
     <Text style={s.group}>Appearance</Text>
     <Segments options={['Rose','Sage','Espresso']} value={current.theme} set={theme => change({ theme })} />
     <Text style={s.small}>Button and selection color</Text>
@@ -776,10 +848,19 @@ function Settings({ route }: Props) {
       <Switch accessibilityLabel="Show child profiles" value={childAlbums} onValueChange={setChildAlbums} trackColor={{true:accent()}}/>
     </View></HintTarget>
     <Text style={s.small}>Add a child in Albums to group their cards and see artwork by age. Turning this off keeps saved memories and profiles.</Text>
-    <ReminderSettings/>
+    <ReminderSettings ref={reminders} onChange={changed}/>
     <Text style={s.group}>Privacy</Text>
-    {toggle('Draft suggestions','suggestions')}
-    <Text style={s.small}>Uses sample wording for new drafts. No messages are submitted to AI.</Text>
+    <SuggestionSetting/>
+    <Pressable accessibilityRole="button" accessibilityLabel="Save changes"
+      accessibilityState={{busy:saving,disabled:saving||photoBusy||photoError}}
+      disabled={saving||photoBusy||photoError} onPress={()=>void save()}
+      style={({pressed})=>[s.button,{backgroundColor:accent(),opacity:(saving||photoBusy||photoError) ? .55 : pressed ? .7 : 1}]}>
+      <Text style={[s.text,{color:'#fff'}]}>{saving?'Saving…':'Save changes'}</Text>
+    </Pressable>
+    {(result||photoError)&&<Text accessibilityRole="alert" accessibilityLiveRegion="polite"
+      style={[s.small,s.center,{color:success?colors.ink:'#923b41'}]}>
+      {photoError?'Choose another photo or keep your current profile before saving.':result&&saveMessages[result]}
+    </Text>}
     {admin&&<>
     <Text style={s.group}>Account previews</Text>
     {['Welcome','Membership'].map(label => <Pressable key={label} style={[s.line,s.row]} onPress={() => route(label.toLowerCase())}>
@@ -788,7 +869,7 @@ function Settings({ route }: Props) {
     </>}
     <Action label="Privacy Policy" secondary press={()=>void Linking.openURL('https://card-keeper.justinetien.com/privacy')}/>
     <Action label="Support" secondary press={()=>void Linking.openURL('https://card-keeper.justinetien.com/support')}/>
-    <Text style={[s.small,s.box]}>{book.cloud?'Your account saves scans, albums, portraits, artwork, memory details and thank-you notes. Check the save status before leaving.':'Changes to the sample collection last only for this session.'}</Text>
+    {!book.cloud&&<Text style={[s.small,s.box]}>Changes to the sample collection last only for this session.</Text>}
     {book.cloud && <AccountActions/>}
   </>;
 }
@@ -826,8 +907,9 @@ const screens: Record<string, React.ComponentType<Props>> = {
 export default function Sections(props: Props) {
   const admin=useAdminTools();
   const Screen = !admin&&testRoute(props.name) ? Settings : screens[props.name] ?? Gallery;
-  const key = props.name + ':' + (props.data?.id ?? props.data ?? '');
-  return <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+  const key = props.name + ':' + (props.data?.id ?? props.data ?? '') + ':' + (props.data?.reminderId??'');
+  const keyboardOffset=useCollectionOffset();
+  return <KeyboardAvoidingView keyboardVerticalOffset={keyboardOffset} style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView key={key} contentContainerStyle={s.container} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
       <Screen {...props} cards={props.name==='people'?props.cards.filter(c=>c.format!=='artwork'):props.cards} />
     </ScrollView>

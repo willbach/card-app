@@ -1,23 +1,36 @@
+import {useCollectionOffset} from './collectionOffset';
+import {useNotificationPrompt} from './useNotificationPrompt';
+import {useBook} from './Drafts';
+import {activeReminders,allReminderIds,distinctNames,markReminder,peopleNames} from './senders';
+import {reconcileThanks,thankAlertMatches,type ThankAlert} from './thankAlerts';
 import {HintTarget} from './Hints';
 import {EdgeBack,useEdgeBack} from './EdgeBack';
 import * as remote from './reminderApi';
 import * as device from './deviceReminders';
 import {randomUUID} from 'expo-crypto';
-import {localTime,parseTime,postpone,reminderSnapshot,restoreSnapshot} from './planner';
+import {activeDefault,validReminderDate,delayReminder,thankDue,localTime,parseTime,postpone,reminderSnapshot,restoreSnapshot} from './planner';
 import {accent,filled} from './preferences';
 import React, {useContext, useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, Linking, Alert, AppState, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {useWindowDimensions, ActivityIndicator, Linking, Alert, AppState, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
-import {Card, colors, fonts} from './shared';
-import {useAlbums} from './Covers';
-import {distinctNames,peopleNames} from './senders';
+import {Card, colors, fonts, type ThankReminder} from './shared';
+import {putRecipient,importRecipients,matchGuestLists,type RecipientEdit} from './planner';
+import {takeDemoRecipients} from './demoScan';
 import {usePortraitCatalog} from './PersonPhotos';
 import {Avatar} from './PersonPhotos';
 import {birthdays, blank, calendarEvent, christmas, Entry, keyFor, localDay, members, Recipient, recipientChoices, sharedAddressChange, validBirthday} from './planner';
 
-type Notice={id:string;action:'mark'|'later'|'view'};
+type Notice={thanks?:boolean;id:string;action:'mark'|'later'|'view'};
 let writes=Promise.resolve();
-function usePlanner(scope:string,demo:boolean) {
+type PlannerProps={scope:string;session?:string;demo:boolean;cards:Card[];canOpen:boolean;
+  onThankSent:(card:Card)=>void;openThank:(card:Card,id:string)=>void};
+function usePlanner({scope,session,demo,cards,canOpen,onThankSent,openThank}:PlannerProps) {
+  const book=useBook();
+  React.useSyncExternalStore(book.subscribe,book.read);
+  const [thanks,setThanks]=useState<ThankAlert[]>([]);
+  const known=useRef(new Set<string>());
+  const [granted,setGranted]=useState<boolean>();
+  const [response,receive]=useState<device.Response>();
   const connected=!demo&&scope!=='preview'&&remote.configured;
   const native=device.supported&&connected;
   // A retry only re-reads an unopened plan. Once editing starts, retry the
@@ -28,6 +41,7 @@ function usePlanner(scope:string,demo:boolean) {
   const [error,warn]=useState('');
   const [tokenError,tokenWarn]=useState('');
   const [notice,showNotice]=useState<Notice>();
+  const [savingList,setSavingList]=useState('');
   const [entries, setEntries] = useState<Entry[]>([]);
   const [custom, setCustom] = useState<string[]>([]);
   const [defaults,setDefaults]=useState(new Map<string,string>());
@@ -38,13 +52,16 @@ function usePlanner(scope:string,demo:boolean) {
   const version=useRef(0);
   const saved=useRef('');
   const savedZone=useRef('');
+  const pendingWrite=useRef<Promise<void>>(Promise.resolve());
+  const pendingRegistration=useRef<Promise<boolean>>(Promise.resolve(false));
   const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const plan={entries,custom,defaults:[...defaults] as [string,string][],time,enabled};
+  const plan={thanks,entries,custom,defaults:[...defaults] as [string,string][],time,enabled};
   const snapshot=reminderSnapshot(plan);
   const retry=React.useCallback(()=>{
     setPhase(previous=>previous==='failed'?'retrying':previous);
     tick(x=>x+1);
   },[]);
+  const notifications=useNotificationPrompt(scope,native,ready,enabled,granted,enable,retry);
   useEffect(()=>{
     if(!connected||(phase!=='loading'&&phase!=='retrying'))return;
     let active=true;
@@ -54,9 +71,9 @@ function usePlanner(scope:string,demo:boolean) {
         const restored=restoreSnapshot(JSON.stringify(value));
         version.current=value.version;
         savedZone.current=value.zone;
-        saved.current=reminderSnapshot(restored);
+        saved.current=reminderSnapshot({...restored,thanks:restored.thanks??[]});
         setEntries(restored.entries);setCustom(restored.custom);setDefaults(new Map(restored.defaults));
-        setTime(restored.time);enable(restored.enabled);
+        setTime(restored.time);enable(restored.enabled);setThanks(restored.thanks??[]);
       }else{
         saved.current=snapshot;
         savedZone.current=zone;
@@ -77,11 +94,21 @@ function usePlanner(scope:string,demo:boolean) {
     });
     return ()=>{clearInterval(timer);subscription.remove();};
   },[retry]);
+  const hydrated=!book.cloud||book.catalogReady;
   useEffect(()=>{
+    if(!ready||!hydrated)return;
+    for(const card of cards)for(const id of allReminderIds(card))known.current.add(id);
+    const ids=new Set(known.current);
+    const active=cards.flatMap(activeReminders).map(note=>({
+      ...note,minimum:thankDue(note.date,time)?.getTime(),
+    }));
+    setThanks(current=>reconcileThanks(current,ids,active));
+  },[cards,ready,hydrated,time,zone]);
+  React.useLayoutEffect(()=>{
     if(!connected||!ready)return;
     let active=true;
     writes=writes.then(async()=>{
-      if(saved.current===snapshot&&savedZone.current===zone)return;
+      if(saved.current===snapshot&&savedZone.current===zone){if(active)warn('');return;}
       try{
         const response=await remote.writePlan(scope,snapshot,version.current,zone);
         version.current=response.version;
@@ -92,45 +119,79 @@ function usePlanner(scope:string,demo:boolean) {
         if(active)warn(e instanceof remote.Conflict?'This list changed on another device. Reopen the app before editing. Your changes have not synced.':'Changes have not synced. Check your connection and try again.');
       }
     });
+    pendingWrite.current=writes;
     return ()=>{active=false;};
   },[snapshot,ready,connected,refresh,scope,zone]);
-  useEffect(()=>{
+  React.useLayoutEffect(()=>{
     if(!native||!ready)return;
     let active=true;
-    const sync=async(tokenOverride?:Parameters<typeof device.token>[0])=>{
-      try{
-        if(!enabled)await remote.unregister(scope);
-        else if(await device.permission()){
-          const token=await device.token(tokenOverride);
-          if(active)await remote.register(scope,token);
-        }else{
-          await remote.unregister(scope);
-          if(active)tokenWarn('Allow notifications in device settings to receive alerts.');
-          return;
-        }
-        if(active)tokenWarn('');
-      }catch{if(active)tokenWarn('We couldn’t update your notifications. Check your connection and notification settings.');}
+    const sync=(tokenOverride?:Parameters<typeof device.token>[0])=>{
+      pendingRegistration.current=(async()=>{
+        try{
+          const allowed=await device.permission();
+          if(!active)return false;
+          setGranted(allowed);
+          if(!enabled)await remote.unregister(scope);
+          else if(allowed){
+            const token=await device.token(tokenOverride);
+            if(active)await remote.register(scope,token);
+          }else{
+            await remote.unregister(scope);
+            if(active)tokenWarn('Allow notifications in device settings to receive alerts.');
+            return false;
+          }
+          if(active)tokenWarn('');
+          return active;
+        }catch{if(active)tokenWarn('We couldn’t update your notifications. Check your connection and notification settings.');return false;}
+      })();
     };
-    void sync();
+    sync();
     const remove=enabled?device.onTokenChange(value=>{void sync(value);}):undefined;
     return ()=>{active=false;remove?.();};
   },[enabled,native,ready,scope,refresh]);
+  // Join the existing operations. A Settings confirmation never sends an
+  // extra plan update or registers a second token just to check the result.
+  const confirmSettings=async()=>{
+    if(!ready||notifications.busy)return false;
+    if(!connected)return demo||scope==='preview';
+    const write=pendingWrite.current,registration=pendingRegistration.current;
+    const [,registered]=await Promise.all([write,registration]);
+    return pendingWrite.current===write&&saved.current===snapshot&&savedZone.current===zone&&
+      (!native||pendingRegistration.current===registration&&registered);
+  };
   const year = today.getFullYear();
   const lists = [...new Set([birthdays, christmas(year), christmas(year+1), ...custom,...defaults.keys(),
     ...entries.flatMap(e=>e.memberships.map(m=>m.list))])];
   const find = (name:string) => entries.find(e=>keyFor(e.person.name)===keyFor(name));
+  useEffect(()=>{
+    if(!session||!connected||!ready)return;
+    const edits=takeDemoRecipients(session);
+    if(!edits.length)return;
+    const {resolved,created}=matchGuestLists(lists,edits);
+    if(created.size){
+      setCustom(previous=>[...previous,...created.keys()]);
+      setDefaults(previous=>new Map([...previous,...[...created].filter(([,date])=>!!date)]));
+    }
+    const next=importRecipients(entries,resolved,randomUUID);
+    if(next===entries)return;
+    setEntries(next);
+    if(edits.some(edit=>edit.list===birthdays||edit.date))void notifications.prompt();
+  },[session,connected,ready]);
   const save = (list:string, details:Recipient, original?:Entry, date?:string) => {
-    const existing = original ?? find(details.name);
-    const person = {...details, name:details.name.trim(),address:details.address.trim(),notes:details.notes.trim()};
-    const memberships = existing?.memberships ?? [];
-    const previous = memberships.find(m=>m.list===list);
-    const reminderDate=list===birthdays?undefined:date||undefined;
-    const changed=list===birthdays ? existing?.person.month!==person.month||existing?.person.day!==person.day||existing?.person.lead!==person.lead
-      : previous?.reminderDate!==reminderDate;
-    const membership = {list, id:previous&&!changed?previous.id:randomUUID(), sent:previous?.sent??'',
-      reminderDate,later:changed?undefined:previous?.later};
-    const next = {person, memberships:previous ? memberships.map(m=>m===previous?membership:m) : [...memberships,membership]};
-    setEntries(existing ? entries.map(e=>e===existing ? next : e) : [...entries,next]);
+    if(!ready)return false;
+    const next=putRecipient(entries,{list,person:details,date},randomUUID,original);
+    if(!next)return false;
+    if(list===birthdays||date)void notifications.prompt();
+    setEntries(next);
+    if(error)retry();
+    return true;
+  };
+  // Called in the form effect after this render's layout effect has joined
+  // the existing write queue. No second request or push registration.
+  const confirmRecipient=async()=>{
+    if(!connected)return demo||scope==='preview';
+    await pendingWrite.current;
+    return saved.current===snapshot&&savedZone.current===zone;
   };
   const change = (entry:Entry,list:string,sent?:string) => {
     const memberships = sent===undefined ? entry.memberships.filter(m=>m.list!==list)
@@ -138,39 +199,84 @@ function usePlanner(scope:string,demo:boolean) {
     setEntries(entries.map(e=>e===entry ? {...e,memberships} : e).filter(e=>e.memberships.length));
   };
   const snooze=(id:string,stamp:string,at?:number)=>{
-    setEntries(items=>items.map(entry=>({...entry,memberships:entry.memberships.map(m=>m.id===id?
+    if(notice?.thanks)setThanks(items=>items.map(item=>item.id===id?
+      {...item,later:at?{at,stamp:'sent'}:undefined}:item));
+    else setEntries(items=>items.map(entry=>({...entry,memberships:entry.memberships.map(m=>m.id===id?
       {...m,later:at?{at,stamp}:undefined}:m)})));
     showNotice(undefined);
     setToday(new Date());
   };
   const rows=lists.flatMap(list=>members(entries,list,today,time));
-  const handler=useRef((response:device.Response)=>{});
-  handler.current=response=>{
+  const alerts=new Map(thanks.map(alert=>[alert.id,alert]));
+  const thankRows=cards.flatMap(card=>activeReminders(card).flatMap(note=>{
+    const alert=alerts.get(note.id);
+    if(!alert||alert.reminderDate!==note.date)return [];
+    const due=thankDue(note.date,time,alert.later?.at,note.laterAt);
+    if(!due)return [];
+    return [{card,note,alert,due}];
+  }));
+  useEffect(()=>{
+    if(native&&ready)return device.listen(receive);
+  },[native,ready]);
+  // Cold-start notification responses can arrive before the catalog and
+  // card photos. An opaque id alone cannot authorize an edit to a note.
+  useEffect(()=>{
+    if(!response||!ready)return;
+    if(!enabled){receive(undefined);return;}
+    if(response.kind==='thanks'){
+      if(!alerts.has(response.id)){receive(undefined);return;}
+      if(!hydrated||!canOpen)return;
+      const row=thankRows.find(item=>item.note.id===response.id);
+      if(!row){
+        if(cards.some(card=>allReminderIds(card).includes(response.id)))receive(undefined);
+        return;
+      }
+      receive(undefined);
+      if(!thankAlertMatches(row.alert,row.note.date,+row.due,response))return;
+      if(response.action==='view')openThank(row.card,row.note.id);
+      else if(response.action==='mark')onThankSent(markReminder(row.card,row.note.id));
+      else showNotice({action:'later',id:response.id,thanks:true});
+      return;
+    }
+    receive(undefined);
     const row=rows.find(r=>r.membership.id===response.id&&r.stamp===response.stamp);
     if(!row?.alert||row.done||+row.alert.due!==response.at)return;
     if(response.action==='mark')change(row.entry,row.membership.list,row.stamp);
     showNotice({action:response.action,id:response.id});
-  };
-  useEffect(()=>{
-    if(native&&ready)return device.listen(r=>handler.current(r));
-  },[native,ready]);
-  return {entries,lists,today,year,find,save,change,create:(name:string)=>setCustom([...custom,name]),
+  },[response,ready,enabled,canOpen,hydrated,cards,thanks,time,entries]);
+  return {confirmSettings,confirmRecipient,savingList,setSavingList,notifications,granted,thankRows,entries,lists,custom,today,year,find,save,change,create:(name:string)=>setCustom(previous=>[...previous,name]),
     defaults,setDefault:(list:string,date:string,apply=false)=>{
+      if(!validReminderDate(date))return;
       setDefaults(old=>{
         const next=new Map(old);if(date)next.set(list,date);else next.delete(list);return next;
       });
       if(apply)setEntries(all=>all.map(e=>({...e,memberships:e.memberships.map(m=>m.list===list?
         {...m,id:randomUUID(),reminderDate:date||undefined,later:undefined}:m)})));
-    },time,setTime,enabled,enable,ready,demo,native,notice,showNotice,snooze,rows,
+    },time,setTime,enabled,ready,demo,native,notice,showNotice,snooze,rows,
     connected,retry,phase,authError,error:error||tokenError};
 }
 
 const Planner = React.createContext<ReturnType<typeof usePlanner>|null>(null);
-export function PlannerProvider({children,demo,scope}:{children:React.ReactNode;demo:boolean;scope:string}) {
-  const planner=usePlanner(scope,demo);
-  return <Planner.Provider value={planner}>{planner.phase!=='loading'?<>{children}<ReminderDialog/></>:<ActivityIndicator style={s.fill} color={accent()}/>}</Planner.Provider>;
+export function PlannerProvider({children,...props}:PlannerProps & {children:React.ReactNode}) {
+  const planner=usePlanner(props);
+  return <Planner.Provider value={planner}>
+    {planner.phase!=='loading'?<>
+      {children}
+      <ReminderDialog/>
+      {!!planner.savingList&&<View style={[StyleSheet.absoluteFill,s.scrim,{zIndex:30}]} accessibilityViewIsModal>
+        <View style={s.dialog}>
+          <ActivityIndicator color={accent()}/>
+          <Text style={s.text} accessibilityLiveRegion="polite">Saving to {planner.savingList}…</Text>
+        </View>
+      </View>}
+    </>:<ActivityIndicator style={s.fill} color={accent()}/>}
+  </Planner.Provider>;
 }
 const useLists=()=>useContext(Planner)!;
+export function useThankSchedule(){
+  const {today,time,thankRows}=useLists();
+  return {today,time,thankRows};
+}
 const shortDate=(date:Date)=>date.toLocaleDateString('en-GB',{month:'short',day:'numeric',year:'numeric'});
 
 function Button({text,press,primary=false,label,disabled=false}:{text:string;press:()=>void;primary?:boolean;label?:string;disabled?:boolean}) {
@@ -205,19 +311,56 @@ export function SendingLink({open}:{open:()=>void}) {
   </Pressable>;
 }
 
-function ReminderField({list,date,change,label}:{list:string;date:string;change:(date:string)=>void;label?:string}) {
-  const {today}=useLists();
+function CompactAction({text,press,label,disabled=false}:{text:string;press:()=>void;label?:string;disabled?:boolean}){
+  return <Pressable accessibilityRole="button" accessibilityLabel={label||text} disabled={disabled}
+    onPress={press} style={({pressed})=>[s.compactTarget,(disabled||pressed)&&{opacity:.55}]}>
+    <Text style={[s.compactText,{color:accent()}]}>{text}</Text>
+  </Pressable>;
+}
+
+export function ReminderField({list,date,change:setDate,label,presets=false,reminder,original}:{
+  list:string;date:string;change:(date:string,at?:number)=>void;label?:string;presets?:boolean;reminder?:ThankReminder;original?:string
+}) {
+  const {today,time,thankRows,notifications,error,retry,ready}=useLists();
+  const [delaying,delay]=useState(false);
+  const saved=presets&&reminder?thankRows.find(row=>row.note.id===reminder.id&&row.note.date===date):undefined;
+  const due=presets?thankDue(date,time,saved?.alert.later?.at,reminder?.laterAt):undefined;
+  const change=(value:string)=>{
+    if(presets&&!validReminderDate(value))return;
+    setDate(value);
+    if(value&&validReminderDate(value))void notifications.prompt();
+  };
   const chosen=localDay(date);
   const [month,open]=useState<Date|null>(null);
-  const [year,index]=month?[month.getFullYear(),month.getMonth()]:[0,0];
+  if(!ready)return <ListRecovery/>;
+  const earliestMonth=new Date(today.getFullYear(),today.getMonth(),1);
+  const visible=month&&month>=earliestMonth?month:earliestMonth;
+  const [year,index]=[visible.getFullYear(),visible.getMonth()];
+  const firstMonth=+visible===+earliestMonth;
   const christmasYear=/^Christmas ([1-9]\d{3})$/.exec(list)?.[1];
-  const start=chosen??(christmasYear?new Date(Number(christmasYear),11,1):today);
+  const target=chosen??(christmasYear?new Date(Number(christmasYear),11,1):today);
+  const start=new Date(target.getFullYear(),target.getMonth(),1);
   const offset=(new Date(year,index,1).getDay()+6)%7;
   const pad=(n:number)=>String(n).padStart(2,'0');
-  return <View style={s.field}>
-    <Text style={s.text}>{label??'Reminder · optional'}</Text>
-    {!label&&<Text style={s.note}>When would you like to send a card for {list}?</Text>}
-    <View style={s.row}>
+  return <View style={presets?{gap:0}:s.field}>
+    <Text style={presets?s.note:s.text}>{label??'Reminder · optional'}{due?' · '+atLabel(due):''}</Text>
+    {presets&&<View style={s.compactRow}>
+      {due?<><CompactAction text="Clear" press={()=>{change('');open(null);delay(false);}}/>
+        <CompactAction text="Remind me later" press={()=>delay(true)}/>
+      </>:<>
+        {[1,3,7].map((days,i)=><CompactAction key={days} text={['Tomorrow','In 3 days','In a week'][i]}
+          press={()=>{
+            const day=postpone(new Date(),days,'12:00');
+            change([day.getFullYear(),pad(day.getMonth()+1),pad(day.getDate())].join('-'));
+            open(null);
+          }}/>)}
+        <CompactAction text="Choose date" press={()=>{Keyboard.dismiss();open(month?null:start);}}/>
+      </>}
+    </View>}
+    {delaying&&due&&<ReminderDialog local={{due,title:label??'Thank you',close:()=>delay(false),
+      save:at=>{setDate(date,at);delay(false);void notifications.prompt();}}}/>}
+    {!label&&!presets&&<Text style={s.note}>When would you like to send a card for {list}?</Text>}
+    {!presets&&<View style={s.row}>
       <TextInput style={[s.input,s.fill]} accessibilityLabel={label??"Reminder"} value={date} placeholder="YYYY-MM-DD"
         placeholderTextColor="#806f67" maxLength={10} keyboardType="number-pad"
         onFocus={()=>open(null)} onChangeText={value=>{
@@ -232,14 +375,17 @@ function ReminderField({list,date,change,label}:{list:string;date:string;change:
         onPress={()=>{change('');open(null);}}>
         <Ionicons name="close-circle-outline" size={23} color="#85434C"/>
       </Pressable>}
-    </View>
+    </View>}
+    {presets&&!!error&&<><Text style={s.error}>{error}</Text><Button text="Retry sync" press={retry}/></>}
     {!!date&&!chosen&&<Text style={s.error}>Enter a valid date in YYYY-MM-DD format.</Text>}
+    {!presets&&!!chosen&&!validReminderDate(date,original)&&<Text style={s.error}>Choose today or a later date.</Text>}
     {month&&<View style={{backgroundColor:colors.paper,borderRadius:12}}>
       <View style={[s.row,{justifyContent:'space-between'}]}>
-        <Pressable style={s.back} accessibilityRole="button" accessibilityLabel="Previous month" onPress={()=>open(new Date(year,index-1,1))}>
+        <Pressable disabled={firstMonth} accessibilityState={{disabled:firstMonth}}
+          style={[s.back,firstMonth&&{opacity:.3}]} accessibilityRole="button" accessibilityLabel="Previous month" onPress={()=>open(new Date(year,index-1,1))}>
           <Ionicons name="chevron-back" size={20} color={colors.ink}/>
         </Pressable>
-        <Text style={s.text}>{month.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</Text>
+        <Text style={s.text}>{visible.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</Text>
         <Pressable style={s.back} accessibilityRole="button" accessibilityLabel="Next month" onPress={()=>open(new Date(year,index+1,1))}>
           <Ionicons name="chevron-forward" size={20} color={colors.ink}/>
         </Pressable>
@@ -250,10 +396,11 @@ function ReminderField({list,date,change,label}:{list:string;date:string;change:
           const day=i-offset+1;
           const key=[year,pad(index+1),pad(day)].join('-');
           if(day<1)return <View key={i} style={{width:'14.28%'}}/>;
-          return <Pressable key={i} accessibilityRole="button" accessibilityLabel={shortDate(new Date(year,index,day))}
-            accessibilityState={{selected:date===key}} style={[s.back,{width:'14.28%',borderRadius:18},date===key&&filled()]}
-            onPress={()=>{change(key);open(null);}}>
-            <Text style={[s.text,date===key&&{color:'white'}]}>{day}</Text>
+          const disabled=!validReminderDate(key,'',today);
+          return <Pressable key={i} disabled={disabled} accessibilityRole="button" accessibilityLabel={shortDate(new Date(year,index,day))}
+            accessibilityState={{disabled,selected:date===key&&!disabled}} style={[s.back,disabled&&{opacity:.3},{width:'14.28%',borderRadius:18},!disabled&&date===key&&filled()]}
+            onPress={()=>{if(validReminderDate(key)){change(key);open(null);}}}>
+            <Text style={[s.text,!disabled&&date===key&&{color:'white'}]}>{day}</Text>
           </Pressable>;
         })}
       </View>
@@ -316,9 +463,13 @@ function RecipientPicker({cards,expanded,expand,list,value,choose,manual}:Picker
   </View>;
 }
 
-type FormProps={list:string;initial:string;close:()=>void;fixed?:boolean;picker?:PickerProps};
-function RecipientForm({list,initial,close,fixed,picker}:FormProps) {
-  const {find,save,defaults}=useLists();
+export type RecipientFormHandle={submit:(after:()=>void)=>void};
+export type CardListProps={formRef?:React.RefObject<RecipientFormHandle|null>;onListSave?:(edit:RecipientEdit)=>void};
+type FormProps=CardListProps & {list:string;initial:string;close:()=>void;fixed?:boolean;picker?:PickerProps;saveAfterCreate?:()=>void};
+function RecipientForm({list,initial,close,fixed,picker,formRef,onListSave,saveAfterCreate}:FormProps) {
+  const {width,fontScale}=useWindowDimensions();
+  const wrapLeads=width<390||fontScale>1.05;
+  const {find,save,confirmRecipient,setSavingList,defaults,custom,notifications}=useLists();
   const [manual,typeName]=useState(false);
   const original=find(initial);
   const [p,set]=useState<Recipient>(original?.person??blank(initial));
@@ -326,15 +477,60 @@ function RecipientForm({list,initial,close,fixed,picker}:FormProps) {
   const [confirming,confirm]=useState(false);
   const change=sharedAddressChange(original??match,list,p.address);
   const editing=original?.memberships.find(m=>m.list===list);
-  const [date,setDate]=useState(editing?editing.reminderDate??'':defaults.get(list)??'');
+  const [date,setDate]=useState(editing?editing.reminderDate??'':activeDefault(defaults.get(list)));
   const duplicate=match && match!==original && (original || match.memberships.some(m=>m.list===list));
-  const invalid=list===birthdays?!validBirthday(p):!!date&&!localDay(date);
-  const commit=()=>{save(list,p,original,date);close();};
-  const submit=()=>{
+  const invalid=list===birthdays?!validBirthday(p):!validReminderDate(date,editing?.reminderDate);
+  const [saving,setSaving]=useState(false);
+  const [failed,setFailed]=useState(false);
+  const afterSave=useRef<(()=>void)|undefined>(undefined);
+  const commit=()=>{
+    confirm(false);
+    if(!save(list,p,original,date)){
+      Alert.alert('Check the reminder','Choose a valid date or cancel the list change.');
+      return;
+    }
+    if(!fixed){close();return;}
+    setFailed(false);
+    setSavingList(list);
+    setSaving(true);
+  };
+  useEffect(()=>{
+    if(!saving)return;
+    let mounted=true;
+    void confirmRecipient().then(ok=>{
+      if(!mounted)return;
+      setSaving(false);
+      if(!ok){
+        setFailed(true);
+        Alert.alert('Couldn’t sync this list','Your changes are still here. Check your connection and try again.');
+        return;
+      }
+      onListSave?.({list,person:p,date,customDefault:custom.includes(list)?defaults.get(list)??'':undefined});
+      close();
+      afterSave.current?.();
+    });
+    return ()=>{mounted=false;setSavingList('');};
+  },[saving]);
+  const submit=(after?:()=>void)=>{
+    if(saving||confirming)return;
+    if(invalid||duplicate||!p.name.trim()){
+      Alert.alert('Check '+list,list===birthdays?'Enter a valid birth month and day for '+p.name+' or cancel the list change.':'Choose a valid reminder date or cancel the list change.');
+      return;
+    }
+    afterSave.current=after;
     if(!change){commit();return;}
     Keyboard.dismiss();
     confirm(true);
   };
+  React.useImperativeHandle(formRef,()=>({submit}));
+  // Save card while creating a list goes through the same validated recipient
+  // form and waits for its write, just like pressing Add to list manually.
+  const pendingCreate=useRef(saveAfterCreate);
+  useEffect(()=>{
+    const after=pendingCreate.current;
+    pendingCreate.current=undefined;
+    if(after)submit(after);
+  },[]);
   const field=(key:Exclude<keyof Recipient,'lead'>,label:string,placeholder='',multi=false)=>{
     const date=key==='day'||key==='month';
     return <View style={[s.field,date&&s.fill]}>
@@ -351,7 +547,9 @@ function RecipientForm({list,initial,close,fixed,picker}:FormProps) {
     </View>;
   };
   return <View style={fixed?{gap:9}:s.panel}>
-    <Text style={s.sub}>{fixed ? p.name : editing?'Edit recipient':'Add to '+list}</Text>
+    {failed&&<Text accessibilityRole="alert" style={s.error}>Not synced. Try saving again.</Text>}
+    <Text style={s.sub}>{fixed ? list+' · '+p.name : editing?'Edit recipient':'Add to '+list}</Text>
+    {fixed&&<Text style={s.note}>Save this list entry here or when you save the card.</Text>}
     {picker&&<RecipientPicker {...picker} list={list} value={manual?'':p.name}
       choose={person=>{typeName(false);set(person);}}
       manual={()=>{if(!manual)set(blank());typeName(true);}}/>}
@@ -363,23 +561,23 @@ function RecipientForm({list,initial,close,fixed,picker}:FormProps) {
       {fixed&&!!p.address&&<Text style={s.note}>Copy from the envelope</Text>}
     </>}
     {list===birthdays?<>
-    <Text style={s.text}>Birthday</Text>
+    <Text style={s.text}>{fixed?"Their birthday, not the card date":"Birthday"}</Text>
     <View style={s.row}>{field('month','Month','MM')}{field('day','Day','DD')}</View>
     {invalid&&!!(p.month||p.day)&&<Text style={s.error}>Enter a valid birthday month and day.</Text>}
     {+p.day===29&&+p.month===2&&<Text style={s.note}>In non-leap years, we use 28 February.</Text>}
       <Text style={s.text}>Remind me before their birthday</Text>
-      <View style={s.wrap}>{[0,3,7,14,21,30].map(n=><Pressable key={n} accessibilityRole="radio"
-        accessibilityState={{checked:p.lead===n}} onPress={()=>set({...p,lead:n})}
-        style={[s.button,p.lead===n&&filled()]}>
-        <Text style={[s.action,{color:p.lead===n?'white':accent()}]}>{n?n+' days':'On the day'}</Text>
+      <View style={fixed?s.compactRow:s.wrap}>{[0,3,7,14,21,30].map(n=><Pressable key={n} accessibilityRole="radio"
+        accessibilityState={{checked:p.lead===n}} onPress={()=>{set({...p,lead:n});void notifications.prompt();}}
+        style={fixed?[s.leadTarget,wrapLeads&&{minWidth:'30%'}]:[s.button,p.lead===n&&filled()]}>
+        <Text style={[s.action,fixed&&s.leadPill,fixed&&p.lead===n&&filled(),{color:p.lead===n?'white':accent()}]}>{n?n+' days':'On the day'}</Text>
       </Pressable>)}</View>
       <Text style={s.note}>View reminders in Sending lists.</Text>
-    </>:<ReminderField list={list} date={date} change={setDate}/>}
+    </>:<ReminderField list={list} date={date} change={setDate} original={editing?.reminderDate}/>}
     {!fixed&&field('notes','Notes','Optional',true)}
     <View style={s.wrap}>
       <Button text="Cancel" press={close}/>
       <Button text={editing?'Save recipient':'Add to list'} primary disabled={!p.name.trim()||!!duplicate||!!invalid}
-        press={submit}/>
+        press={()=>submit()}/>
     </View>
     {confirming&&change&&<Modal transparent animationType="fade" onRequestClose={()=>confirm(false)}>
       <EdgeBack style={s.scrim} back={()=>confirm(false)}>
@@ -406,32 +604,90 @@ function RecipientForm({list,initial,close,fixed,picker}:FormProps) {
   </View>;
 }
 
-export function SenderPrompts({card}:{card:Card}) {
-  const {year,find,ready}=useLists();
-  const {title}=useAlbums();
-  const [form,setForm]=useState('');
+function NewListForm({close,created,formRef}:Pick<CardListProps,'formRef'> & {
+  close:()=>void;created:(name:string,after?:()=>void)=>void;
+}){
+  const {lists,create,setDefault}=useLists();
+  const [name,type]=useState('');
+  const [firstDate,setFirstDate]=useState('');
+  const title=name.trim();
+  const duplicate=lists.some(l=>keyFor(l)===keyFor(title));
+  const invalid=!title?'Enter a list name.':duplicate?'That list already exists.':
+    !validReminderDate(firstDate)?'Choose today or a later date.':'';
+  const submit=(after?:()=>void)=>{
+    if(invalid){Alert.alert('Check the new list',invalid);return;}
+    Keyboard.dismiss();
+    create(title);
+    if(firstDate)setDefault(title,firstDate);
+    created(title,after);
+  };
+  React.useImperativeHandle(formRef,()=>({submit}));
+  return <View style={formRef?{gap:10}:s.panel}>
+    <TextInput autoFocus accessibilityLabel="List name" style={s.input} placeholder="List name"
+      value={name} onChangeText={type} maxLength={70} placeholderTextColor="#806f67" />
+    {duplicate&&<Text style={s.error}>That list already exists.</Text>}
+    <ReminderField label="Default reminder" list={title} date={firstDate} change={setFirstDate}/>
+    <Text style={s.note}>Optional. You can change the date for each recipient.</Text>
+    <View style={s.wrap}>
+      <Button text="Cancel" press={close}/>
+      <Button text="Create list" disabled={!!invalid} primary press={()=>submit()}/>
+    </View>
+  </View>;
+}
+
+export function SenderPrompts({card,formRef,onListSave}:CardListProps & {card:Card}) {
+  const {lists,find,ready,demo,error,retry}=useLists();
+  const [picker,choose]=useState('');
+  const [form,setForm]=useState<{key:string;list:string;after?:()=>void}>();
   if(card.sent)return null;
-  const names=distinctNames([card.sender,...(card.additionalSenders??[])]).filter(n=>keyFor(n)!=='unknown');
-  const hint=[card.occasion,card.event,card.title,...(card.albums??[card.album]).map(title),...(card.tags??[])].join(' ');
-  const lists=[];
-  if(/\b(christmas|xmas)\b/i.test(hint))lists.push(christmas(year+1));
-  if(/\bbirthdays?\b/i.test(hint))lists.push(birthdays);
-  if(!names.length||!lists.length)return null;
+  const names=distinctNames([card.sender,...(card.additionalSenders??[])])
+    .filter(n=>!['unknown','me'].includes(keyFor(n)));
+  if(!names.length)return null;
   if(!ready)return <ListRecovery/>;
+  const selected=names.find(n=>keyFor(n)===form?.key);
   return <View style={s.panel}>
     <Text style={s.sub}>Sending lists</Text>
-    <Text style={s.note}>List changes are saved separately from this card.</Text>
-    {lists.map(list=><View key={list} style={{gap:4}}>
-      <Text style={s.text}>{list}</Text>
-      {list===birthdays&&<Text style={s.note}>Enter each sender’s own birthday.</Text>}
-      {names.map(name=>{
-        const id=list+'|'+name;
-        const added=find(name)?.memberships.some(m=>m.list===list);
-        return form===id ? <RecipientForm key={id} fixed list={list} initial={name} close={()=>setForm('')}/> :
-          <Button key={id} text={added?'✓ '+name+' · Edit':'+ Add '+name}
-            label={(added?'Edit '+name+' in ':'Add '+name+' to ')+list} press={()=>setForm(id)}/>;
+    <Text style={s.note}>Would you like to send a card back? Add a sender to a list for birthdays, Christmas or another occasion.</Text>
+    {demo&&<Text style={s.note}>{onListSave?'New list choices go with your scan when you create an account.':'Sample lists last for this visit.'}</Text>}
+    {!!error&&<><Text style={s.error}>{error}</Text><Button text="Retry sending lists" press={retry}/></>}
+    {form&&selected&&!form.list?<View style={{gap:8}}>
+      <Text style={s.sub}>New list for {selected}</Text>
+      <NewListForm formRef={formRef} close={()=>{choose(form.key);setForm(undefined);}}
+        created={(list,after)=>setForm({key:form.key,list,after})}/>
+    </View>:form&&selected?<RecipientForm saveAfterCreate={form.after} key={JSON.stringify([form.key,form.list])} fixed list={form.list} initial={selected}
+      close={()=>setForm(undefined)} formRef={formRef} onListSave={onListSave}/>:
+      names.map(name=>{
+        const key=keyFor(name);
+        const existing=find(name);
+        const memberships=existing?.memberships??[];
+        const expanded=picker===key;
+        return <View key={key} style={{gap:4}}>
+          <Pressable accessibilityRole="button" accessibilityLabel={'Choose sending lists for '+name}
+            accessibilityState={{expanded}} style={[s.row,s.input]} onPress={()=>choose(expanded?'':key)}>
+            <View style={s.fill}>
+              <Text style={s.text}>{name}</Text>
+              <Text style={[s.note,{color:accent()}]}>{memberships.length?'✓ '+memberships.map(m=>m.list).join(' · '):'Choose a sending list'}</Text>
+            </View>
+            <Ionicons name={expanded?'chevron-up':'chevron-down'} size={18} color={accent()}/>
+          </Pressable>
+          {expanded&&lists.map(list=>{
+            const added=memberships.some(m=>m.list===list);
+            return <Pressable key={list} accessibilityRole="button" style={[s.row,{minHeight:44}]}
+              accessibilityLabel={(added?'Edit '+name+' in ':'Add '+name+' to ')+list}
+              onPress={()=>{choose('');setForm({key,list});}}>
+              <Ionicons name={added?'checkmark-circle':'add-circle-outline'} size={21} color={accent()}/>
+              <Text style={[s.text,s.fill]}>{list}</Text>
+              <Text style={[s.note,{color:accent()}]}>{added?'Edit':'Add'}</Text>
+            </Pressable>;
+          })}
+          {expanded&&<Pressable accessibilityRole="button" accessibilityLabel="Add a new list"
+            style={[s.row,{minHeight:44,borderTopWidth:StyleSheet.hairlineWidth,borderColor:'#d9c6ba'}]}
+            onPress={()=>{choose('');setForm({key,list:''});}}>
+            <Ionicons name="add" size={21} color={accent()}/>
+            <Text style={[s.text,s.fill,{color:accent()}]}>Add a new list</Text>
+          </Pressable>}
+        </View>;
       })}
-    </View>)}
   </View>;
 }
 
@@ -466,88 +722,92 @@ function TimeField({value,change,label}:{value:string;change:(time:string)=>void
   </View>;
 }
 
-export function ReminderSettings(){
-  const {native,demo,time,setTime,enabled,enable,error,connected,retry,ready}=useLists();
+export type ReminderSettingsHandle={save:()=>Promise<boolean>};
+export const ReminderSettings=React.forwardRef<ReminderSettingsHandle,{onChange?:()=>void}>(function ReminderSettings({onChange},ref){
+  const {native,demo,time,setTime,enabled,error,connected,retry,ready,notifications,granted,confirmSettings}=useLists();
   const [value,set]=useState(time);
-  const [busy,wait]=useState(false);
-  const [blocked,block]=useState(false);
+  const revision=useRef(0);
+  const changed=()=>{revision.current++;onChange?.();};
   useEffect(()=>set(time),[time]);
+  React.useImperativeHandle(ref,()=>({
+    async save(){
+      if(!parseTime(value)||value!==time)return false;
+      const before=revision.current;
+      return await confirmSettings()&&before===revision.current;
+    }
+  }));
   if(!ready)return <ListRecovery/>;
-  const toggle=async()=>{
-    if(enabled){enable(false);block(false);return;}
-    wait(true);
-    try{
-      const allowed=await device.permission(true);
-      block(!allowed);enable(allowed);
-    }catch{block(true);}finally{wait(false);}
-  };
+  const offHere=enabled&&granted===false;
   return <View style={[s.panel,{marginVertical:14}]}>
     <Text style={s.sub}>Card reminders</Text>
-    <Text style={s.note}>{demo?'The demo never sends notifications.':native?
-      'Server reminders can reach this device when the app is closed. Notifications hide recipient names.':
-      'Reminders appear in Sending lists. Push requires a signed-in native build and a configured server.'}</Text>
-    {native&&<Button text={busy?'Checking…':enabled?'Turn off notifications':'Enable notifications'} press={toggle} disabled={busy} primary={!enabled}/>}
+    {!native&&<Text style={s.note}>{demo?'The demo never sends notifications.':'Reminders are available in the app.'}</Text>}
+    {native&&<Button text={notifications.busy?'Checking…':!enabled?'Enable notifications':'Turn off notifications'}
+      press={()=>{changed();if(enabled)notifications.disable();else void notifications.request();}} disabled={notifications.busy} primary={!enabled}/>}
+    {offHere&&<Button text="Allow on this device" disabled={notifications.busy} press={()=>{changed();void notifications.request();}}/>}
     {!!error&&<Text style={s.error}>{error}</Text>}
     {connected&&!!error&&<Button text="Retry sync" press={retry}/>}
-    {native&&(blocked||!!error)&&<>
-      {blocked&&<Text style={s.error}>Notifications unavailable. Check your device permissions.</Text>}
-      <Button text="Open device settings" press={()=>Linking.openSettings()}/>
-    </>}
-    <TimeField label="Reminder time" value={value} change={set}/>
-    {value!==time&&<>
-      {!parseTime(value)&&<Text style={s.error}>Use HH:MM, for example 09:00.</Text>}
-      <View style={s.wrap}>
-        <Button text="Cancel" press={()=>set(time)}/>
-        <Button text="Save time" primary disabled={!parseTime(value)} press={()=>setTime(value)}/>
-      </View>
-    </>}
-    <Text style={s.note}>{connected?'Your account syncs names, list titles, dates, status and alert settings. Enabling notifications registers a device token. Photos, addresses and notes are excluded.':'This preview clears when you reload.'}</Text>
+    {offHere&&<Button text="Open device settings" press={()=>Linking.openSettings()}/>}
+    <TimeField label="Reminder time" value={value} change={next=>{
+      changed();set(next);
+      if(parseTime(next))setTime(next);
+    }}/>
+    {!parseTime(value)&&<Text style={s.error}>Use HH:MM. Your last valid time is {time}.</Text>}
+    <Text style={s.note}>Applies to sending lists and thank-you reminders.</Text>
   </View>;
-}
+});
 
-function ReminderDialog(){
-  const {notice,showNotice,rows,time,snooze,change,today}=useLists();
+type LocalDelay={due:Date;title:string;close:()=>void;save:(at:number)=>void};
+
+function ReminderDialog({local}:{local?:LocalDelay}){
+  const {notice,showNotice,rows,time,snooze,change,today,thankRows}=useLists();
   const [custom,show]=useState(false);
   const [date,setDate]=useState('');
   const [hour,setHour]=useState(time);
   useEffect(()=>{show(false);setDate('');setHour(time);},[notice,time]);
-  if(!notice)return null;
-  const row=rows.find(m=>m.membership.id===notice.id);
-  if(!row)return null;
-  const {membership,entry,stamp}=row;
-  const close=()=>showNotice(undefined);
+  if(!notice&&!local)return null;
+  const thank=!local&&notice?.thanks?thankRows.find(r=>r.note.id===notice.id):undefined;
+  const row=local||!notice||notice.thanks?undefined:rows.find(m=>m.membership.id===notice.id);
+  if(!row&&!thank&&!local)return null;
+  const close=local?.close??(()=>showNotice(undefined));
+  const due=local?.due??thank?.due??row?.alert?.due;
+  const future=due&&+due>+today;
+  const minimum=Math.max(+today,Number(due??0));
   const day=localDay(date);
   const at=day&&parseTime(hour)?localTime(day,hour):undefined;
   const later=postpone(today,0,time);
   const save=(value:Date)=>{
-    if(+value<=Date.now()){Alert.alert('Choose a future time');return;}
-    snooze(membership.id,stamp,+value);
+    if(+value<=Math.max(minimum,Date.now())){Alert.alert('Choose a later time');return;}
+    if(local)local.save(+value);
+    else if(notice)snooze(notice.id,row?.stamp??'sent',+value);
   };
   return <Modal transparent animationType="fade" onRequestClose={close}>
     <EdgeBack back={close} style={s.scrim}><View style={s.dialog}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:10}}>
-        <Text style={s.sub}>{row.done?'Marked sent':notice.action==='later'?'Remind me later':'Send a card'}</Text>
-        <Text style={s.text}>{entry.person.name} · {membership.list}</Text>
-        {row.done?<Button text="Undo sent" press={()=>{change(entry,membership.list,'');close();}}/>:
-          notice.action==='view'?<>
-            <Button text="Mark sent" primary press={()=>{change(entry,membership.list,stamp);close();}}/>
-            <Button text="Remind me later" press={()=>showNotice({...notice,action:'later'})}/>
+        <Text style={s.sub}>{row?.done?'Marked sent':local||notice?.action==='later'?'Remind me later':'Send a card'}</Text>
+        <Text style={s.text}>{local?.title??(thank?'Thank you · '+thank.note.name:row?.entry.person.name+' · '+row?.membership.list)}</Text>
+        {row?.done?<Button text="Undo sent" press={()=>{change(row.entry,row.membership.list,'');close();}}/>:
+          row&&notice?.action==='view'?<>
+            <Button text="Mark sent" primary press={()=>{change(row.entry,row.membership.list,row.stamp);close();}}/>
+            <CompactAction text="Remind me later" press={()=>showNotice({...notice,action:'later'})}/>
           </>:custom?<>
-            <ReminderField label="Date" list={membership.list} date={date} change={setDate}/>
+            <ReminderField label="Date" list={row?.membership.list??'Snooze'} date={date} change={setDate}/>
             <TimeField label="Time" value={hour} change={setHour}/>
-            {(!at||+at<=+today)&&<Text style={s.note}>Choose a future date and time.</Text>}
-            <Button text="Save reminder" primary disabled={!at||+at<=+today} press={()=>at&&save(at)}/>
+            {(!at||+at<=minimum)&&<Text style={s.note}>{future?'Choose a time after '+atLabel(due)+'.':'Choose a future date and time.'}</Text>}
+            <Button text="Save reminder" primary disabled={!at||+at<=minimum} press={()=>at&&save(at)}/>
           </>:<>
-            {+later>+today&&<Button text={'Later today · '+clock(later)} label="Later today" press={()=>save(postpone(new Date(),0,time))}/>}
-            {[1,3,7].map((days,i)=>{
-              const name=['Tomorrow','In 3 days','In a week'][i];
-              return <Button key={days} text={name+' · '+atLabel(postpone(today,days,time))} label={name}
-                press={()=>save(postpone(new Date(),days,time))}/>;
-            })}
-            <Button text="Custom date & time" press={()=>show(true)}/>
+            {future&&<Text style={s.note}>Scheduled for {atLabel(due)}</Text>}
+            <View style={{alignItems:'flex-start'}}>
+              {!future&&+later>+today&&<CompactAction text={'Later today · '+clock(later)} label="Later today" press={()=>save(postpone(new Date(),0,time))}/>}
+              {[1,3,7].map((days,i)=>{
+                const name=(future?['1 day later','3 days later','1 week later']:['Tomorrow','In 3 days','In a week'])[i];
+                return <CompactAction key={days} text={name+' · '+atLabel(delayReminder(today,due,days,time))} label={name}
+                  press={()=>save(delayReminder(new Date(),due,days,time))}/>;
+              })}
+              <CompactAction text="Custom date & time" press={()=>show(true)}/>
+            </View>
           </>}
       </ScrollView>
-      <Button text={row.done?'Done':'Cancel'} press={close}/>
+      <Button text={row?.done?'Done':'Cancel'} press={close}/>
     </View></EdgeBack>
   </Modal>;
 }
@@ -559,7 +819,12 @@ function DefaultDate({list}:{list:string}){
   const [confirming,confirm]=useState(false);
   const [date,set]=useState(current);
   const count=rows.filter(r=>r.membership.list===list).length;
-  const submit=(all=false)=>{setDefault(list,date,all);confirm(false);show(false);};
+  const submit=(all=false)=>{
+    confirm(false);
+    if(!validReminderDate(date))return;
+    setDefault(list,date,all);
+    show(false);
+  };
   return <View style={s.panel}>
     {confirming?<><Text style={s.sub}>Who should this change apply to?</Text>
       <Text style={s.note}>Applying to everyone will {date?'replace individual dates with '+shortDate(localDay(date)!):'clear individual reminders'} and reset snoozes for {count} {count===1?'recipient':'recipients'}. Sent status stays the same.</Text>
@@ -570,7 +835,7 @@ function DefaultDate({list}:{list:string}){
       <Text style={s.note}>New recipients start with this date. You can change or clear it for each person.</Text>
       <View style={s.wrap}>
         <Button text="Cancel" press={()=>show(false)}/>
-        <Button text="Save default" disabled={!!date&&!localDay(date)} primary press={()=>count&&date!==current?confirm(true):submit()}/>
+        <Button text="Save default" disabled={!validReminderDate(date)} primary press={()=>count&&date!==current?confirm(true):submit()}/>
       </View></>:<>
       <Text style={s.text}>Default reminder · {current?shortDate(localDay(current)!):'Off'}</Text>
       <Button text={current?'Edit default reminder':'Set default reminder'} press={()=>{set(current);show(true);}}/>
@@ -580,20 +845,18 @@ function DefaultDate({list}:{list:string}){
 
 export function Sending({back,cards}:{back:()=>void;cards:Card[]}) {
   const [expanded,expand]=useState(false);
-  const {entries,lists,today,change,create,setDefault,showNotice,time,snooze,native,error,enabled,connected,ready,retry}=useLists();
+  const {entries,lists,today,change,showNotice,time,snooze,native,error,enabled,connected,ready,retry}=useLists();
   const [list,select]=useState('');
   const [form,setForm]=useState<string|null>(null);
   const [remove,setRemove]=useState('');
   const [creating,show]=useState(false);
-  const [name,type]=useState('');
-  const [firstDate,setFirstDate]=useState('');
-  const duplicate=lists.some(l=>keyFor(l)===keyFor(name));
   const rows=members(entries,list,today,time);
-  const close=()=>{expand(false);setForm(null);setRemove('');show(false);type('');setFirstDate('');};
+  const close=()=>{expand(false);setForm(null);setRemove('');show(false);};
   const go=(destination:string)=>{close();select(destination);};
   const previous=()=>expanded?expand(false):form!==null||creating||remove?close():list?go(''):back();
   useEdgeBack(previous);
-  return <KeyboardAvoidingView style={s.fill} behavior={Platform.OS==='ios'?'padding':undefined}>
+  const keyboardOffset=useCollectionOffset();
+  return <KeyboardAvoidingView keyboardVerticalOffset={keyboardOffset} style={s.fill} behavior={Platform.OS==='ios'?'padding':undefined}>
     <ScrollView key={list+'|'+form} contentContainerStyle={s.container} keyboardShouldPersistTaps="handled">
       <View style={s.row}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.back} onPress={previous}>
@@ -619,19 +882,7 @@ export function Sending({back,cards}:{back:()=>void;cards:Card[]}) {
           </Pressable>;
           return index===0?<HintTarget key={title} screen="sending">{item}</HintTarget>:item;
         })}
-        {creating?<View style={s.panel}>
-          <TextInput autoFocus accessibilityLabel="List name" style={s.input} placeholder="List name"
-            value={name} onChangeText={type} maxLength={70} placeholderTextColor="#806f67" />
-          {duplicate&&<Text style={s.error}>That list already exists.</Text>}
-          <ReminderField label="Default reminder" list={name.trim()} date={firstDate} change={setFirstDate}/>
-          <Text style={s.note}>Optional. You can change the date for each recipient.</Text>
-          <View style={s.wrap}>
-            <Button text="Cancel" press={close}/>
-            <Button text="Create list" disabled={duplicate||!name.trim()||!!firstDate&&!localDay(firstDate)} primary press={()=>{
-              create(name.trim());if(firstDate)setDefault(name.trim(),firstDate);go(name.trim());
-            }}/>
-          </View>
-        </View>:<Button text="+ Create a list" primary press={()=>show(true)}/>}
+        {creating?<NewListForm close={close} created={go}/>:<Button text="+ Create a list" primary press={()=>show(true)}/>}
       </>:form!==null?<RecipientForm initial={form} list={list} close={close}
         picker={form===''?{cards,expanded,expand}:undefined}/>:<>
         <Text style={s.note}>{rows.filter(m=>m.done).length} of {rows.length} sent{list===birthdays?' · Renews after each birthday':''}</Text>
@@ -652,7 +903,7 @@ export function Sending({back,cards}:{back:()=>void;cards:Card[]}) {
             </>}
             {alert&&!done&&<>
               {later&&<Button text="Undo snooze" press={()=>snooze(membership.id,stamp)}/>}
-              <Button text="Remind me later" press={()=>showNotice({id:membership.id,action:'later'})}/>
+              <CompactAction text="Remind me later" press={()=>showNotice({id:membership.id,action:'later'})}/>
             </>}
             {canCompose&&alert&&!done&&<Button text="Open in Calendar" label={'Open Calendar for '+p.name}
               press={()=>compose(p.name,list,alert.due)}/>}
@@ -698,6 +949,12 @@ const s=StyleSheet.create({
   action:{fontFamily:fonts.sans,fontSize:14,textAlign:'center'},
   note:{fontFamily:fonts.sans,fontSize:13,color:'#695449'},
   error:{fontFamily:fonts.sans,fontSize:14,color:'#963E46'},
+  compactRow:{flexDirection:'row',flexWrap:'wrap',columnGap:4},
+  leadTarget:{minHeight:44,minWidth:44,maxWidth:'100%',justifyContent:'center',flexGrow:1},
+  leadPill:{fontSize:12,paddingVertical:7,paddingHorizontal:3,overflow:'hidden',borderRadius:16,backgroundColor:colors.paper},
+  compactTarget:{minHeight:44,minWidth:44,maxWidth:'100%',justifyContent:'center',alignSelf:'flex-start'},
+  compactText:{textAlign:'center',fontFamily:fonts.sans,fontSize:13,paddingHorizontal:7,paddingVertical:6,
+    borderRadius:14,overflow:'hidden',backgroundColor:'#F3E7DC'},
   field:{gap:5},
   button:{minHeight:44,maxWidth:'100%',justifyContent:'center',alignItems:'center',borderRadius:23,
     borderColor:'#DABDB0',borderWidth:1,paddingHorizontal:13,paddingVertical:6,backgroundColor:colors.paper},

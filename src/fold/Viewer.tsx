@@ -173,7 +173,7 @@ export default function Viewer({
   const hinge=folded&&((!page&&inner(turn.to))||(!turn.to&&inner(page)));
   const atEnd=visible[visible.length-1]===last;
   const zoomAspect = ratio(zoom?.index ?? page);
-  const zw = Math.min(width, box.h * zoomAspect),
+  const zw = Math.min(box.w, box.h * zoomAspect),
     zh = zw / zoomAspect;
   const labels = multiple ? card.faceLabels??card.images.map((_,i)=>i===0?'Front':hasBack&&i===last?'Back':'Page '+(i+1)) : [
     'Front',
@@ -337,7 +337,10 @@ export default function Viewer({
       }).panHandlers,
     [page, wide, box.w, box.h, top, two, card.id, width],
   );
-  const compact = height < 580;
+  const compact = height < 650;
+  const shortLandscape=landscape&&height<500;
+  const openingHint=two?'Swipe to flip':top?'Swipe up or turn sideways':'Swipe or turn sideways';
+  const pageHint=atEnd?null:spread?'Tap a page to zoom':inner(page)?'Tap to zoom':openingHint;
   const caption=multiple ? spread ? 'Pages '+(visible[0]+1)+'–'+(visible[1]+1)+' of '+(last+1) :
     labels[page]+' · '+(page+1)+' of '+(last+1) : spread ? (wide?'Tap a page to zoom':'Inside') : labels[page];
   const editActions=!zoom && onEdit && onScans && (
@@ -383,6 +386,7 @@ export default function Viewer({
             {senderLine}
           </Text>}
         </View>
+        {shortLandscape&&editActions}
         {zoom ? (
           <Btn name="refresh" label="Reset zoom" press={() => adjust(zoom, 1, 0, 0)} />
         ) : wide || two || single ? (
@@ -391,7 +395,7 @@ export default function Viewer({
           <Btn name="expand-outline" label="Turn sideways" press={() => rotate(true)} />
         ) : <View style={s.btn}/> }
       </View>
-      {editActions}
+      {!shortLandscape&&editActions}
       <View
         style={s.stage}
         onLayout={({ nativeEvent: { layout } }) => {if(layout.width&&layout.height)setBox({ w: layout.width, h: layout.height });}}
@@ -484,7 +488,7 @@ export default function Viewer({
             </Text>
             <Btn name="chevron-forward" label="Next page" press={() => move(next(1))} />
           </View>
-          {!wide && (
+          {!wide && !shortLandscape && (
             <>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{flexGrow:0,maxWidth:'96%',alignSelf:'center'}}>
                 {(two ? [0, 3] : labels.map((_,i)=>i).filter(i=>!folded||i!==2)).map((i) => (
@@ -499,23 +503,26 @@ export default function Viewer({
                   </Pressable>
                 ))}
               </ScrollView>
-              {!compact && !atEnd && (
-                <Text style={s.hint}>
-                  {spread ? 'Tap a page to zoom' : inner(page)
-                    ? 'Tap to zoom'
-                    : two
-                      ? 'Swipe to flip'
-                      : top
-                        ? 'Swipe up or turn sideways'
-                        : 'Swipe or turn sideways'}
-                </Text>
+              {!compact && (
+                <View style={s.hintSlot}>
+                  {/* Lay out the longest hint even on the back. This tracks
+                      font scaling and line wraps without announcing a spacer. */}
+                  <Text style={[s.hint,s.hintText,pageHint!==openingHint&&{opacity:0}]}
+                    aria-hidden={pageHint!==openingHint} accessibilityElementsHidden={pageHint!==openingHint}
+                    importantForAccessibility={pageHint===openingHint?'auto':'no-hide-descendants'}>
+                    {openingHint}
+                  </Text>
+                  {!!pageHint&&pageHint!==openingHint&&<View style={[StyleSheet.absoluteFill,{justifyContent:'center'}]}>
+                    <Text style={[s.hint,s.hintText]}>{pageHint}</Text>
+                  </View>}
+                </View>
               )}
               <Pressable
                 style={[s.open, filled()]}
                 accessibilityRole="button"
                 onPress={() => move(next(1))}
               >
-                <Text style={[s.text,{color:'white'}]}>
+                <Text numberOfLines={1} adjustsFontSizeToFit style={[s.text,{color:'white',flexShrink:1}]}>
                   {atEnd?'Back to front':!page?(two?'Flip card':'Open card'):
                     hasBack&&next(1)===last?'View back':'Next page'}
                 </Text>
@@ -554,6 +561,8 @@ const s = StyleSheet.create({
   },
   text: { fontFamily: fonts.sans, fontSize: 19, color: colors.ink },
   hint: { fontFamily: fonts.sans, fontSize: 16, color: colors.ink, marginVertical: 10 },
+  hintSlot:{width:'94%'},
+  hintText:{textAlign:'center'},
   dotArea: { width: 28, height: 26, alignItems: 'center', justifyContent: 'center' },
   dot: { width: 10, height: 10, borderRadius: 6 },
   open: {
