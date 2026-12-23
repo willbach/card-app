@@ -30,7 +30,7 @@ module.exports = {
       icon: "./assets/fold/app-icon.png",
       adaptiveIcon: {
         foregroundImage: "./assets/fold/app-icon.png",
-        backgroundColor: "#FFF9F5"
+        backgroundColor: "#B35157"
       },
       // Calendar composer only. Never grant the preview direct calendar access.
       blockedPermissions: ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"],
@@ -54,6 +54,7 @@ module.exports = {
       }
     },
     plugins: [
+      "./plugins/android-adaptive-icon",
       "./plugins/ios-minimum",
       "./plugins/ios-scene",
       "expo-router",
