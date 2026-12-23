@@ -1,9 +1,10 @@
-import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useLayoutEffect, useState, useRef } from 'react';
 import {redeemPending} from '../fold/promotions';
 import {Alert,Platform,AppState} from 'react-native';
 import {tracking} from '../lib/tourTracking';
 import { useAuth, useUser } from '@clerk/clerk-expo';
-import { setAuthToken, setAuthTokenGetter, setOnUnauthorized } from '../lib/api';
+import {bindSession} from '../lib/api';
+import {deletionNotice} from '../lib/accountDeletion';
 
 interface AuthContextType {
   isLoaded: boolean;
@@ -16,7 +17,7 @@ interface AuthContextType {
     lastName: string | null;
     imageUrl: string | null;
   } | null;
-  signOut: () => Promise<void>;
+  signOut: (options?:{deleted:boolean}) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -24,72 +25,48 @@ const AuthContext = createContext<AuthContextType | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const { isLoaded, isSignedIn, userId, sessionId, signOut, getToken } = useAuth();
   const { user } = useUser();
-  const [tokenOwner, setTokenOwner] = useState<string|null>();
+  const [bound,setBound]=useState<string|null>();
+  const live=useRef<string|null>(null);
 
-  // Use a ref for the signOut function so the 401 handler always has the latest
-  const signOutRef = useRef(signOut);
-  signOutRef.current = signOut;
+  const handleSignOut = async (options?:{deleted:boolean}) => {
+    if(!sessionId||!userId||live.current!==sessionId)return;
+    try{
+      const reminders=await import('../fold/reminderApi');
+      if(live.current!==sessionId)return;
+      if(options?.deleted)await reminders.forgetRegistration(userId);
+      else await reminders.unregister(userId);
+    }catch{ /* Local cleanup or a network outage must never prevent signing out. */ }
+    if(live.current===sessionId)await signOut({sessionId});
+  };
 
-  // Register 401 handler
-  const refreshingRef = useRef(false);
-  useEffect(() => {
-    setOnUnauthorized(async () => {
-      if (refreshingRef.current) return;
-      refreshingRef.current = true;
-      try {
-        const freshToken = await getToken({ skipCache: true });
-        if (freshToken) {
-          setAuthToken(freshToken);
-          refreshingRef.current = false;
-          return;
-        }
-      } catch {
-        // Token refresh failed
-      }
-      console.warn('[Auth] 401 -- session expired, signing out');
-      setAuthToken(null);
-      setAuthTokenGetter(null);
-      signOutRef.current();
-      refreshingRef.current = false;
-    });
-    return () => setOnUnauthorized(null);
-  }, [getToken]);
-
-  // Keep the API client's auth token in sync with Clerk
-  useEffect(() => {
-    let active=true;
-    const syncToken = async () => {
-      if (isSignedIn) {
-        try {
-          const token = await getToken();
-          if (!active) return;
-          setAuthToken(token);
-          setAuthTokenGetter(async () => {
-            try {
-              return await getToken();
-            } catch {
-              return null;
-            }
-          });
-          setTokenOwner(userId ?? null);
-        } catch (e) {
-          if (!active) return;
-          setAuthToken(null);
-          setAuthTokenGetter(null);
-          setTokenOwner(userId ?? null);
-        }
-      } else {
-        setAuthToken(null);
-        setAuthTokenGetter(null);
-        setTokenOwner(userId ?? null);
-      }
-    };
-
-    if (isLoaded) {
-      syncToken();
+  // Bind the getter before presenting the collection. Token refreshes are
+  // lazy, so a failed first request can retry without remounting navigation.
+  useLayoutEffect(()=>{
+    if(!isLoaded)return;
+    if(!isSignedIn||!userId||!sessionId){
+      setBound(null);
+      return;
     }
-    return ()=>{active=false;};
-  }, [isLoaded, isSignedIn, userId, getToken]);
+    live.current=sessionId;
+    const unbind=bindSession({
+      userId,sessionId,
+      getToken:fresh=>getToken({skipCache:fresh}),
+      onBlocked(){
+        if(live.current!==sessionId)return;
+        void tracking.reset().catch(()=>{});
+        if(Platform.OS==='web')window.alert(deletionNotice);
+        else Alert.alert('Deletion in progress',deletionNotice);
+        void handleSignOut({deleted:true}).catch(()=>{
+          if(live.current!==sessionId)return;
+          const message='Please sign out in Settings and try again in a few minutes.';
+          if(Platform.OS==='web')window.alert(message);
+          else Alert.alert('Could not sign out',message);
+        });
+      }
+    });
+    setBound(sessionId);
+    return ()=>{live.current=null;unbind();};
+  },[isLoaded,isSignedIn,userId,sessionId]);
 
   useEffect(()=>{
     if(!isLoaded)return;
@@ -121,18 +98,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return ()=>{active=false;};
   },[isSignedIn,sessionId,getToken]);
 
-  const handleSignOut = async () => {
-    if(userId){
-      try{await (await import('../fold/reminderApi')).unregister(userId);}
-      catch{ /* A network outage must never prevent signing out. */ }
-    }
-    setAuthToken(null);
-    setAuthTokenGetter(null);
-    await signOut();
-  };
-
   const value: AuthContextType = {
-    isLoaded: isLoaded && tokenOwner===(userId??null),
+    isLoaded: isLoaded && (isSignedIn ? !!sessionId&&bound===sessionId : bound===null),
     isSignedIn: isSignedIn ?? false,
     userId: userId ?? null,
     user: user ? {

@@ -115,6 +115,8 @@ try{
   ]);
   const {cardsApi:cards,albumsApi:albums,eventsApi:events,tagsApi:tags,cardImagesApi:images}=api;
   await assert.rejects(cards.list(),{status:401,message:'Please sign in again to continue.'});
+  // The client now rejects requests without a token before reaching HTTP.
+  api.setAuthToken('owner');
   const workerFetch=globalThis.fetch;
   try{
     const internal='SQL failed at private.example with HTTP 503';
@@ -167,12 +169,16 @@ try{
   await assert.rejects(cards.get(card.id),{status:404});
   api.setAuthToken('owner');
   await api.deleteAccount();
+  // Simulate a still-valid token in another client to exercise the server block.
+  api.setAuthToken('owner');
   await assert.rejects(cards.list(),{status:401});
   await api.eraseAccounts(env,Date.now()+360000);
   assert.equal(deleted,true);
   assert.equal(await free("owner"),false);
   assert.equal((await (await report('user_admin')).json()).results[0].signups,0);
   assert.equal((await env.IMAGES.list()).objects.length,0);
+  // A fresh client after cleanup should find no data for the erased owner.
+  api.setAuthToken('owner');
   assert.equal((await cards.list()).length,0);
   api.setAuthToken('other');
   assert.equal((await cards.get(other.id)).title,'Other');

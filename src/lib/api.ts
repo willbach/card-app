@@ -6,77 +6,130 @@ import { CardFilters } from '../types/api';
 // API base URL - empty string in production (same-origin), localhost for dev
 export const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8787';
 
-// Token storage (will be set by Clerk)
-let authToken: string | null = null;
-let authTokenGetter: (() => Promise<string | null>) | null = null;
-let onUnauthorized: (() => void | Promise<void>) | null = null;
-let signingOut = false;
-let cachedTokenExp: number = 0;
-let refreshPromise: Promise<string | null> | null = null;
+type SessionBinding={
+  userId:string;
+  sessionId:string;
+  getToken:(fresh:boolean)=>Promise<string|null>;
+  onBlocked:()=>void;
+};
+type Session={
+  binding?:SessionBinding;
+  token:string|null;
+  expires?:number;
+  refresh?:Promise<string>;
+  deleting?:boolean;
+  blocked?:boolean;
+};
 
-export const setAuthToken = (token: string | null) => {
-  authToken = token;
-  if (token) {
-    signingOut = false;
-    try {
-      const payload = JSON.parse(atob(token.split('.')[1]));
-      cachedTokenExp = payload.exp || 0;
-    } catch {
-      cachedTokenExp = 0;
+// Refreshes, retries and callbacks belong to one specific Clerk session.
+// Even a new sign-in as the same user gets a separate cache.
+let current:Session={token:null};
+export function bindSession(binding:SessionBinding){
+  const session:Session={binding,token:null};
+  current=session;
+  return ()=>{if(current===session)current={token:null};};
+}
+
+// Also used by the standalone API test client with a fixed token.
+export function setAuthToken(token:string|null){current={token};}
+export const getAuthToken=()=>current.token;
+
+function checkSession(session:Session){
+  if(current!==session||session.blocked)throw new ApiError(401);
+}
+
+function claims(token:string){
+  try{
+    const payload=token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+    return JSON.parse(atob(payload.padEnd(Math.ceil(payload.length/4)*4,'=')));
+  }catch{return null;}
+}
+
+async function tokenFor(session:Session,rejected?:string):Promise<string>{
+  checkSession(session);
+  const {binding,token}=session;
+  if(!binding){
+    if(!token)throw new ApiError(401);
+    return token;
+  }
+  if(session.refresh)return session.refresh;
+  if(token&&token!==rejected&&(session.expires??0)>Date.now()/1000+10)return token;
+  session.token=null;
+  const refresh=async()=>{
+    // Recover from a temporarily missing or stale SDK token once. A failed
+    // refresh leaves the getter intact for a subsequent Retry.
+    for(const fresh of rejected?[true]:[false,true]){
+      checkSession(session);
+      let value:string|null;
+      try{value=await binding.getToken(fresh);}
+      catch{if(fresh)throw new ApiError(0);continue;}
+      checkSession(session);
+      const data=value&&claims(value);
+      if(!value||data?.sub!==binding.userId||data?.sid!==binding.sessionId)continue;
+      session.token=value;
+      session.expires=data.exp;
+      return value;
     }
-  } else {
-    cachedTokenExp = 0;
+    throw new ApiError(401);
+  };
+  session.refresh=refresh().finally(()=>{session.refresh=undefined;});
+  return session.refresh;
+}
+
+export async function getValidToken():Promise<string|null>{
+  const session=current;
+  try{
+    const token=await tokenFor(session);
+    return current===session&&!session.blocked?token:null;
+  }catch{return null;}
+}
+
+function block(session:Session){
+  if(current!==session||session.blocked)return;
+  session.blocked=true;
+  session.token=null;
+  if(!session.deleting)session.binding?.onBlocked();
+}
+
+async function authenticatedFetch(session:Session,url:string,options:RequestInit){
+  let token=await tokenFor(session);
+  for(let attempt=0;;attempt++){
+    checkSession(session);
+    const headers=new Headers(options.headers);
+    headers.set('Authorization','Bearer '+token);
+    const response=await fetch(url,{...options,headers});
+    checkSession(session);
+    if(response.status!==401)return response;
+    // React Native responses need not support clone(). Error bodies are
+    // consumed here, while callers receive only a safe status.
+    const reason=await response.json().catch(()=>null);
+    checkSession(session);
+    if(reason?.error==='Account deletion in progress'){
+      block(session);
+      throw new ApiError(401);
+    }
+    if(attempt||!session.binding)throw new ApiError(401);
+    token=await tokenFor(session,token);
   }
-};
+}
 
-export const setAuthTokenGetter = (getter: (() => Promise<string | null>) | null) => {
-  authTokenGetter = getter;
-};
-
-export const setOnUnauthorized = (handler: (() => void | Promise<void>) | null) => {
-  onUnauthorized = handler;
-};
-
-export const getAuthToken = () => authToken;
-
-// Get a valid token, refreshing only when needed (10s buffer before expiry)
-export async function getValidToken(): Promise<string | null> {
-  if (!authTokenGetter) return authToken;
-
-  const now = Math.floor(Date.now() / 1000);
-  if (authToken && cachedTokenExp > now + 10) {
-    return authToken;
-  }
-
-  if (!refreshPromise) {
-    refreshPromise = authTokenGetter().then((token) => {
-      if (token) setAuthToken(token);
-      refreshPromise = null;
-      return token;
-    }).catch(() => {
-      refreshPromise = null;
-      return null;
-    });
-  }
-  return refreshPromise;
+export async function scopedFetch(scope:string,url:string,options:RequestInit={}){
+  const session=current;
+  if(!scope||session.binding?.userId!==scope||
+    !url.startsWith(API_BASE_URL.replace(/\/$/,'')+'/api/'))throw new ApiError(401);
+  return authenticatedFetch(session,url,options);
 }
 
 // JSON requests and multipart uploads share the same error boundary.
 async function apiFetch<T>(endpoint:string,options:RequestInit={}):Promise<T>{
   const upload=options.body instanceof FormData;
   const headers:Record<string,string>=upload?{}:{'Content-Type':'application/json'};
-  const token=await getValidToken();
-  if(token)headers.Authorization='Bearer '+token;
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),upload?45000:20000);
   try{
-    const response=await fetch(API_BASE_URL+endpoint,{
+    const response=await authenticatedFetch(current,API_BASE_URL+endpoint,{
       ...options,headers:{...headers,...options.headers},signal:controller.signal,
     });
-    if(response.status===401 && token && onUnauthorized && !signingOut){
-      signingOut=true;
-      void Promise.resolve().then(onUnauthorized).catch(()=>{}).finally(()=>{signingOut=false;});
-    }
     if(!response.ok)throw new ApiError(response.status);
     if(response.status===204)return undefined as T;
     return await response.json() as T;
@@ -336,7 +389,24 @@ export const uploadsApi = {
   },
 };
 
-export const deleteAccount = () => apiFetch<void>('/api/account', {method:'DELETE'});
+export async function deleteAccount(owner?:string|null){
+  const session=current;
+  if(owner!==undefined&&(!owner||session.binding?.userId!==owner))throw new ApiError(401);
+  session.deleting=true;
+  try{
+    const result=await apiFetch<{accepted:boolean}>('/api/account',{method:'DELETE'});
+    if(session!==current)throw new ApiError(401);
+    if(result.accepted===true)block(session);
+    return result;
+  }catch(error){
+    // A concurrent request can see the server's deletion block before
+    // DELETE returns. Let the account screen finish this sign-out once.
+    if(current===session&&session.blocked)return {accepted:true};
+    throw error;
+  }finally{
+    session.deleting=false;
+  }
+}
 
 async function appendImage(form:FormData, uri:string) {
   if (Platform.OS === 'web') {

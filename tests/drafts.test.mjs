@@ -237,3 +237,39 @@ test('scan edits persist the new fold and faces across details changes and a col
   assert.deepEqual(restored.completed,[{...front,...scans,title:'Renamed'}]);
   assert.deepEqual(restored.state,batch.state);
 });
+
+test('collection auth failure waits for an explicit retry and coalesces foreground reads',async()=>{
+  let reads=0,release;
+  const book=new DraftBook(id,async(path,method='GET')=>{
+    assert.equal(method,'GET');
+    assert.equal(path,'');
+    if(++reads===1)throw new ApiError(401);
+    await new Promise(resolve=>{release=resolve;});
+    return {drafts:[]};
+  });
+  await book.list();
+  assert.equal(reads,1);
+  assert.equal(book.listStatus,401);
+  assert.equal(book.listError,true);
+  assert.equal(book.catalogReady,false);
+  const retry=book.list();
+  await book.list();
+  assert.equal(reads,2);
+  release();
+  await retry;
+  assert.equal(book.listStatus,undefined);
+  assert.equal(book.listError,false);
+  assert.equal(book.catalogReady,true);
+});
+
+test('collection retries a temporary token provider outage just once',async()=>{
+  let reads=0;
+  const book=new DraftBook(id,async()=>{
+    reads++;
+    throw new ApiError(0);
+  });
+  await book.list();
+  assert.equal(reads,2);
+  assert.equal(book.listError,true);
+  assert.equal(book.catalogReady,false);
+});

@@ -55,6 +55,7 @@ export class DraftBook {
   private incoming:Snapshot[]=[];
   catalogReady=false;
   listError=false;
+  listStatus?:number;
   listing=false;
   constructor(uuid:()=>string,request?:Transport){this.uuid=uuid;this.request=request;}
   get cloud(){return !!this.request;}
@@ -67,14 +68,14 @@ export class DraftBook {
     try{return await request<T>(path);}
     catch(error){
       const status=statusOf(error);
-      if(status!==undefined&&status!==408&&status<500)throw error;
+      if(status!==undefined&&status!==0&&status!==408&&status<500)throw error;
       await new Promise(resolve=>setTimeout(resolve,750));
       return request<T>(path);
     }
   }
   async list(){
     if(!this.request||this.listing)return;
-    this.listing=true;this.listError=false;this.changed();
+    this.listing=true;this.listError=false;this.listStatus=undefined;this.changed();
     try{
       const data=await this.readCloud<{drafts:Listing[]}>('');
       for(const row of data.drafts){
@@ -92,7 +93,7 @@ export class DraftBook {
         .sort((a,b)=>Number(b.summary.kind==='catalog')-Number(a.summary.kind==='catalog')||b.updatedAt-a.updatedAt);
       for(const row of rows)await this.open(row.id);
       this.catalogReady=![...this.entries.values()].some(e=>e.summary.kind==='catalog'&&!e.local);
-    }catch{this.listError=true;}
+    }catch(error){this.listError=true;this.listStatus=statusOf(error);}
     finally{this.listing=false;this.changed();}
   }
   takeIncoming(){

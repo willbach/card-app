@@ -243,8 +243,13 @@ function AccountDraftShelf({resume}:ShelfProps){
   };
   if(!drafts.length&&!backups.length&&!book.listError&&!book.listing)return null;
   return <View style={{gap:8}}>
-    {book.listError?<Pressable accessibilityRole="button" style={s.link} onPress={()=>void book.list()}>
-      <Text style={s.action}>Couldn’t load your collection · Retry</Text></Pressable>:book.listing?<Text style={s.small}>Loading your collection…</Text>:null}
+    {book.listError?<View style={s.item}>
+      <Text style={s.action} accessibilityRole="alert">Couldn’t load your collection</Text>
+      <Text style={s.small}>{book.listStatus===401?'Try again or sign back in from Settings.':'Check your connection and try again.'}</Text>
+      <Pressable accessibilityRole="button" style={[s.primary,filled()]} onPress={()=>void book.list()}>
+        <Text style={[s.action,{color:'white'}]}>Retry collection</Text>
+      </Pressable>
+    </View>:book.listing?<Text style={s.small}>Loading your collection…</Text>:null}
     {!!drafts.length&&<Text style={s.title}>Unfinished scans</Text>}
     {drafts.map(render)}
     {backups.map(e=><View key={e.id} style={s.item}>

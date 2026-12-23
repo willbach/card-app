@@ -20,8 +20,11 @@ let writes=Promise.resolve();
 function usePlanner(scope:string,demo:boolean) {
   const connected=!demo&&scope!=='preview'&&remote.configured;
   const native=device.supported&&connected;
-  const [ready,loaded]=useState(!connected);
-  const [failed,fail]=useState(false);
+  // A retry only re-reads an unopened plan. Once editing starts, retry the
+  // pending write instead, retaining its original optimistic version.
+  const [phase,setPhase]=useState<'loading'|'retrying'|'failed'|'ready'>(connected?'loading':'ready');
+  const [authError,setAuthError]=useState(false);
+  const ready=phase==='ready';
   const [error,warn]=useState('');
   const [tokenError,tokenWarn]=useState('');
   const [notice,showNotice]=useState<Notice>();
@@ -38,10 +41,14 @@ function usePlanner(scope:string,demo:boolean) {
   const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
   const plan={entries,custom,defaults:[...defaults] as [string,string][],time,enabled};
   const snapshot=reminderSnapshot(plan);
+  const retry=React.useCallback(()=>{
+    setPhase(previous=>previous==='failed'?'retrying':previous);
+    tick(x=>x+1);
+  },[]);
   useEffect(()=>{
-    if(!connected)return;
+    if(!connected||(phase!=='loading'&&phase!=='retrying'))return;
     let active=true;
-    writes.then(()=>remote.readPlan(scope)).then(value=>{
+    writes.then(()=>active?remote.readPlan(scope):null).then(value=>{
       if(!active)return;
       if(value){
         const restored=restoreSnapshot(JSON.stringify(value));
@@ -54,19 +61,24 @@ function usePlanner(scope:string,demo:boolean) {
         saved.current=snapshot;
         savedZone.current=zone;
       }
-    }).catch(()=>{if(active)fail(true);}).finally(()=>{if(active)loaded(true);});
+      setPhase('ready');
+    }).catch(error=>{
+      if(!active)return;
+      setAuthError(error?.status===401);
+      setPhase('failed');
+    });
     return ()=>{active=false;};
-  },[connected,scope]);
+  },[connected,scope,phase]);
   useEffect(()=>{
     const update=()=>setToday(new Date());
     const timer=setInterval(update,15000);
     const subscription=AppState.addEventListener('change',state=>{
-      if(state==='active'){update();tick(x=>x+1);}
+      if(state==='active'){update();retry();}
     });
     return ()=>{clearInterval(timer);subscription.remove();};
-  },[]);
+  },[retry]);
   useEffect(()=>{
-    if(!connected||!ready||failed)return;
+    if(!connected||!ready)return;
     let active=true;
     writes=writes.then(async()=>{
       if(saved.current===snapshot&&savedZone.current===zone)return;
@@ -81,9 +93,9 @@ function usePlanner(scope:string,demo:boolean) {
       }
     });
     return ()=>{active=false;};
-  },[snapshot,ready,connected,failed,refresh,scope,zone]);
+  },[snapshot,ready,connected,refresh,scope,zone]);
   useEffect(()=>{
-    if(!native||!ready||failed)return;
+    if(!native||!ready)return;
     let active=true;
     const sync=async(tokenOverride?:Parameters<typeof device.token>[0])=>{
       try{
@@ -102,7 +114,7 @@ function usePlanner(scope:string,demo:boolean) {
     void sync();
     const remove=enabled?device.onTokenChange(value=>{void sync(value);}):undefined;
     return ()=>{active=false;remove?.();};
-  },[enabled,native,ready,failed,scope,refresh]);
+  },[enabled,native,ready,scope,refresh]);
   const year = today.getFullYear();
   const lists = [...new Set([birthdays, christmas(year), christmas(year+1), ...custom,...defaults.keys(),
     ...entries.flatMap(e=>e.memberships.map(m=>m.list))])];
@@ -140,8 +152,8 @@ function usePlanner(scope:string,demo:boolean) {
     showNotice({action:response.action,id:response.id});
   };
   useEffect(()=>{
-    if(native&&ready&&!failed)return device.listen(r=>handler.current(r));
-  },[native,ready,failed]);
+    if(native&&ready)return device.listen(r=>handler.current(r));
+  },[native,ready]);
   return {entries,lists,today,year,find,save,change,create:(name:string)=>setCustom([...custom,name]),
     defaults,setDefault:(list:string,date:string,apply=false)=>{
       setDefaults(old=>{
@@ -149,14 +161,14 @@ function usePlanner(scope:string,demo:boolean) {
       });
       if(apply)setEntries(all=>all.map(e=>({...e,memberships:e.memberships.map(m=>m.list===list?
         {...m,id:randomUUID(),reminderDate:date||undefined,later:undefined}:m)})));
-    },time,setTime,enabled,enable,ready,demo,native:native&&!failed,notice,showNotice,snooze,rows,
-    connected,retry:()=>tick(n=>n+1),error:failed?'Could not load saved reminders. Changes are temporary. Reopen to retry.':error||tokenError};
+    },time,setTime,enabled,enable,ready,demo,native,notice,showNotice,snooze,rows,
+    connected,retry,phase,authError,error:error||tokenError};
 }
 
 const Planner = React.createContext<ReturnType<typeof usePlanner>|null>(null);
 export function PlannerProvider({children,demo,scope}:{children:React.ReactNode;demo:boolean;scope:string}) {
   const planner=usePlanner(scope,demo);
-  return <Planner.Provider value={planner}>{planner.ready?<>{children}<ReminderDialog/></>:<ActivityIndicator style={s.fill} color={accent()}/>}</Planner.Provider>;
+  return <Planner.Provider value={planner}>{planner.phase!=='loading'?<>{children}<ReminderDialog/></>:<ActivityIndicator style={s.fill} color={accent()}/>}</Planner.Provider>;
 }
 const useLists=()=>useContext(Planner)!;
 const shortDate=(date:Date)=>date.toLocaleDateString('en-GB',{month:'short',day:'numeric',year:'numeric'});
@@ -168,8 +180,20 @@ function Button({text,press,primary=false,label,disabled=false}:{text:string;pre
   </Pressable>;
 }
 
+function ListRecovery(){
+  const {phase,retry,authError}=useLists();
+  return <View style={s.panel}>
+    <Text style={s.text} accessibilityLiveRegion="polite">{phase==='retrying'?'Loading sending lists…':'Couldn’t load your sending lists'}</Text>
+    {phase==='retrying'?<ActivityIndicator color={accent()}/>:<>
+      <Text style={s.note}>{authError?'Try again or sign back in from Settings.':'Check your connection and try again.'}</Text>
+      <Button text="Retry sending lists" primary press={retry}/>
+    </>}
+  </View>;
+}
+
 export function SendingLink({open}:{open:()=>void}) {
-  const {rows,error}=useLists();
+  const {rows,error,ready}=useLists();
+  if(!ready)return <ListRecovery/>;
   const due=rows.filter(m=>!m.done&&m.alert&&m.alert.status!=='Upcoming');
   return <Pressable accessibilityRole="button" accessibilityLabel="Sending lists" onPress={open}
     style={[s.row,{minHeight:56,paddingHorizontal:6,gap:15,borderTopWidth:StyleSheet.hairlineWidth,borderColor:'#d9c6ba'}]}>
@@ -383,7 +407,7 @@ function RecipientForm({list,initial,close,fixed,picker}:FormProps) {
 }
 
 export function SenderPrompts({card}:{card:Card}) {
-  const {year,find}=useLists();
+  const {year,find,ready}=useLists();
   const {title}=useAlbums();
   const [form,setForm]=useState('');
   if(card.sent)return null;
@@ -393,6 +417,7 @@ export function SenderPrompts({card}:{card:Card}) {
   if(/\b(christmas|xmas)\b/i.test(hint))lists.push(christmas(year+1));
   if(/\bbirthdays?\b/i.test(hint))lists.push(birthdays);
   if(!names.length||!lists.length)return null;
+  if(!ready)return <ListRecovery/>;
   return <View style={s.panel}>
     <Text style={s.sub}>Sending lists</Text>
     <Text style={s.note}>List changes are saved separately from this card.</Text>
@@ -442,11 +467,12 @@ function TimeField({value,change,label}:{value:string;change:(time:string)=>void
 }
 
 export function ReminderSettings(){
-  const {native,demo,time,setTime,enabled,enable,error,connected,retry}=useLists();
+  const {native,demo,time,setTime,enabled,enable,error,connected,retry,ready}=useLists();
   const [value,set]=useState(time);
   const [busy,wait]=useState(false);
   const [blocked,block]=useState(false);
   useEffect(()=>set(time),[time]);
+  if(!ready)return <ListRecovery/>;
   const toggle=async()=>{
     if(enabled){enable(false);block(false);return;}
     wait(true);
@@ -554,7 +580,7 @@ function DefaultDate({list}:{list:string}){
 
 export function Sending({back,cards}:{back:()=>void;cards:Card[]}) {
   const [expanded,expand]=useState(false);
-  const {entries,lists,today,change,create,setDefault,showNotice,time,snooze,native,error,enabled,connected}=useLists();
+  const {entries,lists,today,change,create,setDefault,showNotice,time,snooze,native,error,enabled,connected,ready,retry}=useLists();
   const [list,select]=useState('');
   const [form,setForm]=useState<string|null>(null);
   const [remove,setRemove]=useState('');
@@ -575,6 +601,7 @@ export function Sending({back,cards}:{back:()=>void;cards:Card[]}) {
         </Pressable>
         <Text style={[s.heading,s.fill]}>{list||'Sending lists'}</Text>
       </View>
+      {!ready?<ListRecovery/>:<>
       {!list?<>
         {lists.map((title,index)=>{
           const all=members(entries,title,today,time);
@@ -645,8 +672,9 @@ export function Sending({back,cards}:{back:()=>void;cards:Card[]}) {
           </View>;
         })}
       </>}
-      {!!error&&<Text style={s.error}>{error}</Text>}
+      {!!error&&<><Text style={s.error}>{error}</Text><Button text="Retry sync" press={retry}/></>}
       <Text style={s.note}>{connected?(native&&!enabled?'Enable push in Settings. ':'')+'Reminder details sync with your account. Addresses and notes clear on reload.':'Preview only. Lists and reminders clear when you reload. No notifications are sent.'}</Text>
+      </>}
     </ScrollView>
   </KeyboardAvoidingView>;
 }

@@ -1,4 +1,5 @@
-import {getValidToken} from '../lib/api';
+import {ApiError} from '../lib/userErrors';
+import {scopedFetch} from '../lib/api';
 import {Platform} from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import {Plan} from './planner';
@@ -10,19 +11,15 @@ type RemotePlan=Plan&{zone:string;version:number};
 export class Conflict extends Error{}
 async function request<T>(scope:string,method:string,body?:object,path=''):Promise<T>{
   if(!configured||scope==='preview')throw new Error('Reminders are not configured');
-  const token=await getValidToken();
-  // A queued sync must never be written to a different account after sign-out.
-  if(!token||JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub!==scope)
-    throw new Error('Sign in again');
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),12000);
   try{
-    const response=await fetch(base+'/api/reminders'+path,{
-      method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+    const response=await scopedFetch(scope,base+'/api/reminders'+path,{
+      method,headers:body?{'Content-Type':'application/json'}:undefined,
       signal:controller.signal,body:body?JSON.stringify(body):undefined
     });
     if(response.status===409)throw new Conflict();
-    if(!response.ok)throw new Error('Reminder sync unavailable');
+    if(!response.ok)throw new ApiError(response.status);
     return response.status===204?undefined as T:await response.json();
   }finally{clearTimeout(timeout);}
 }
@@ -31,6 +28,9 @@ export const writePlan=(scope:string,snapshot:string,version:number,zone:string)
   request<{version:number}>(scope,'PUT',{...JSON.parse(snapshot),version,zone});
 
 const tokenKey=(scope:string)=>'fk.push.'+scope;
+export async function forgetRegistration(scope:string){
+  if(Platform.OS!=='web')await SecureStore.deleteItemAsync(tokenKey(scope));
+}
 export async function unregister(scope:string){
   if(!configured||Platform.OS==='web')return;
   const token=await SecureStore.getItemAsync(tokenKey(scope));

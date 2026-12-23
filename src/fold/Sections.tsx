@@ -6,6 +6,7 @@ import {useAdminTools,testRoute} from './AdminTools';
 import {useAuthContext} from '../context/AuthContext';
 import {store} from './promotions';
 import {tracking} from '../lib/tourTracking';
+import {deletionNotice,finishDeletion} from '../lib/accountDeletion';
 import {deleteAccount,freeMembership} from '../lib/api';
 import {CardPhoto} from './CardPhoto';
 import ThankTracker,{NoteMode,NoteProgress,SentCheck} from './ThankTracker';
@@ -686,49 +687,67 @@ function Membership(){
 }
 
 function AccountActions() {
-  const {signOut} = useAuthContext();
+  const {userId,signOut} = useAuthContext();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [retryExit, setRetryExit] = useState(false);
+  const working = React.useRef(false);
+  async function proceed(remove:boolean) {
+    if (working.current || !userId) return;
+    working.current = true;
+    setBusy(true);
+    setError('');
+    if (remove) {
+      const result = await finishDeletion({
+        request:()=>deleteAccount(userId),
+        resetTour:tracking.reset,
+        signOut,
+        notifyAccepted:()=>{
+          if (Platform.OS === 'web') window.alert(deletionNotice);
+          else Alert.alert('Deletion in progress', deletionNotice);
+        },
+      }, retryExit);
+      if (result === 'signedOut') return;
+      if (result === 'retrySignOut') {
+        setRetryExit(true);
+        setError('Deletion is in progress. We couldn’t sign you out on this device. Please try again.');
+      } else {
+        setError('Could not confirm deletion. Try again or contact support.');
+      }
+    } else {
+      try { await signOut(); return; }
+      catch { setError('Could not sign out. Try again.'); }
+    }
+    working.current = false;
+    setBusy(false);
+  }
   function confirm(remove: boolean) {
     const title = remove ? 'Delete account' : 'Sign out';
     const message = remove
-      ? 'Permanently delete your account, cards, scans, photos and reminders? This cannot be undone.'
+      ? 'Permanently delete your account, cards, scans, photos and reminders? This cannot be undone. Deletion can take a few minutes.'
       : 'Sign out of Fold & Keep on this device?';
-    async function proceed() {
-      setBusy(true);
-      setError('');
-      let deleted = false;
-      try {
-        if (remove) {
-          await deleteAccount();
-          deleted = true;
-          await tracking.reset().catch(()=>{});
-        }
-        await signOut();
-      } catch {
-        setError(deleted ? 'Deletion requested. Close the app to end this session.' :
-          remove ? 'Could not confirm deletion. Try again or contact support.' : 'Could not sign out. Try again.');
-        setBusy(false);
-      }
-    }
     if (Platform.OS === 'web') {
-      if (window.confirm(message)) void proceed();
+      if (window.confirm(message)) void proceed(remove);
     } else {
       Alert.alert(title, message, [
         {text:'Cancel',style:'cancel'},
-        {text:title,style:remove?'destructive':'default',onPress:()=>void proceed()},
+        {text:title,style:remove?'destructive':'default',onPress:()=>void proceed(remove)},
       ]);
     }
   }
   return <>
     <Text style={s.group}>Account</Text>
-    <Membership/>
-    {['Sign out','Delete account'].map((title,i)=>
-      <Pressable key={title} accessibilityRole="button" disabled={busy} onPress={()=>confirm(i===1)}
-        style={[s.row,s.line,{paddingHorizontal:10,opacity:busy?0.5:1}]}>
-        <Glyph icon={i?'trash-outline':'log-out-outline'} color={i?'#943E48':colors.ink}/>
-        <Text style={[s.text,{color:i?'#943E48':colors.ink}]}>{title}</Text>
-      </Pressable>)}
+    {retryExit ? <Pressable accessibilityRole="button" disabled={busy} onPress={()=>void proceed(true)} style={[s.row,s.line]}>
+      <Text style={s.text}>{busy?'Signing out…':'Try signing out again'}</Text>
+    </Pressable> : <>
+      <Membership/>
+      {['Sign out','Delete account'].map((title,i)=>
+        <Pressable key={title} accessibilityRole="button" disabled={busy} onPress={()=>confirm(i===1)}
+          style={[s.row,s.line,{paddingHorizontal:10,opacity:busy?0.5:1}]}>
+          <Glyph icon={i?'trash-outline':'log-out-outline'} color={i?'#943E48':colors.ink}/>
+          <Text style={[s.text,{color:i?'#943E48':colors.ink}]}>{title}</Text>
+        </Pressable>)}
+    </>}
     {!!error && <Text accessibilityRole="alert" style={s.small}>{error}</Text>}
   </>;
 }
