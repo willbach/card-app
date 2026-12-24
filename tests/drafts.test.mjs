@@ -273,3 +273,133 @@ test('collection retries a temporary token provider outage just once',async()=>{
   assert.equal(book.listError,true);
   assert.equal(book.catalogReady,false);
 });
+
+test('completed scan confirmation only starts on cloud acknowledgement and stays out of stored snapshots',async()=>{
+  for(const size of [1,3]){
+    const completed=Array.from({length:size},()=>({...card,id:id()}));
+    const key=id(),data={schema:1,completed,albums:[]};
+    let offline=true,manifest;
+    const book=new DraftBook(id,async(path,method,body)=>{
+      if(path.includes('/images/'))return {};
+      if(offline)throw Error('offline');
+      manifest=body;
+      return {version:body.version+1};
+    });
+    book.put(key,snapshot());
+    const entry=book.entries.get(key);
+    book.put(key,data);
+    assert.equal(entry.confirmationUntil,undefined);
+    await book.flush(key);
+    assert.equal(entry.status,'error');
+    assert.equal(entry.confirmationUntil,undefined);
+    offline=false;
+    const before=Date.now();
+    book.retry(key);
+    await entry.busy;
+    assert.equal(entry.status,'saved');
+    assert.ok(entry.confirmationUntil>=before+2500&&entry.confirmationUntil<=Date.now()+2500);
+    assert.ok(!JSON.stringify(manifest).includes('confirmationUntil'));
+    const until=entry.confirmationUntil;
+    await book.flush(key);
+    assert.equal(entry.confirmationUntil,until);
+    book.put(key,data);
+    assert.equal(entry.confirmationUntil,undefined);
+    await book.flush(key);
+    const remote=new DraftBook(id,async path=>path===''?{drafts:[{id:key,summary:manifest.summary,version:2,updatedAt:Date.now()}]}:
+      path.includes('/images/')?new Uint8Array([0xff,0xd8,0xff]).buffer:{...manifest,id:key,updatedAt:Date.now(),version:2});
+    await remote.list();
+    assert.equal(remote.entries.get(key)?.status,'saved');
+    assert.equal(remote.entries.get(key).confirmationUntil,undefined);
+    const session=new DraftBook(id);
+    session.put(key,data);
+    assert.equal(session.entries.get(key)?.confirmationUntil,undefined);
+  }
+});
+
+import {catalogId} from '../src/fold/draftBook.ts';
+test('delete one card from a batch, its duplicate and notes, preserving shared images, drafts and albums',async t=>{
+  const request=await localTransport(t);
+  const a=id(),b=id(),book=new DraftBook(id,request);
+  const reminder=id(),individual=id(),extra=id();
+  const other={...card,id:id(),title:'Keep this one'};
+  const secret={...photo,uri:photo.uri.slice(0,-12)+'AAAAAA=='};
+  const removed={...card,thankReminder:{id:reminder,date:'2030-01-02'},images:[photo,secret]};
+  const albums=[['album-a',{title:'Keep this album',children:[]},[]]];
+  const catalog={schema:1,completed:[],catalog:[],albums,thankYous:[
+    [card.id,{memory:'Deleted note',individualNotes:[{thankReminder:{id:individual}}]}],
+    [other.id,{memory:'Kept note',individualNotes:[]}],
+  ]};
+  const data={...snapshot(),completed:[removed,other],albums:[...albums,['old',{title:'Deleted album',children:[]},[]]]};
+  data.state.count=2;
+  book.put(catalogId,catalog);book.put(a,data);book.put(b,{schema:1,completed:[removed],albums});
+  for(const key of [catalogId,a,b])assert.ok(await book.confirm(key));
+  const before=await request('/'+a);
+  const shared=before.payload.snapshot.completed[1].images[0].$image;
+  const next=new DraftBook(id,request);
+  await next.list();
+  assert.ok(await next.deleteCard(card.id,[extra]));
+  assert.deepEqual(next.takeIncoming().cards.map(c=>c.id),[other.id]);
+  assert.deepEqual((await request('/'+a)).imageIds,[shared]);
+  await assert.rejects(request('/'+b),{status:404});
+  const persisted=(await request('/'+catalogId)).payload.snapshot;
+  assert.deepEqual(persisted.albums,albums);
+  assert.deepEqual(persisted.thankYous,[catalog.thankYous[1]]);
+  assert.deepEqual(new Set(persisted.retiredReminders),new Set([reminder,individual,extra]));
+  // A stale autosave containing the original card and notes cannot bring them back.
+  next.put(a,data);
+  next.put(catalogId,{...catalog,albums});
+  await next.confirm(a);await next.confirm(catalogId);
+  const fresh=new DraftBook(id,request);
+  await fresh.list();
+  assert.deepEqual(fresh.retiredReminders,new Set([reminder,individual,extra]));
+  assert.deepEqual(fresh.takeIncoming().cards.map(c=>c.id),[other.id]);
+  const kept=await fresh.open(a);
+  assert.equal(kept.state.count,1);
+  assert.equal(kept.state.index,1);
+  assert.equal(kept.state.faces[0].original.uri,photo.uri);
+  assert.equal(kept.completed[0].images[0].uri,photo.uri);
+  assert.deepEqual((await fresh.open(catalogId)).thankYous,[catalog.thankYous[1]]);
+  assert.ok(await fresh.deleteCard(other.id));
+  const reopened=new DraftBook(id,request);
+  await reopened.list();
+  assert.equal((await reopened.open(a)).state.count,0);
+  assert.equal((await reopened.open(a)).state.pending.original.uri,photo.uri);
+});
+
+test('failed or conflicting catalog deletion cannot enter the autosave queue, interrupted cleanup resumes',async t=>{
+  const request=await localTransport(t),key=id();
+  let block='none';
+  const client=new DraftBook(id,(path,method,body)=>{
+    if(block==='delete'&&method==='DELETE')throw new Error('offline');
+    if(block==='catalog'&&method==='PUT'&&path==='/'+catalogId)throw new Error('offline');
+    return request(path,method,body);
+  });
+  const catalog={schema:1,completed:[],catalog:[],albums:[]};
+  client.put(key,{schema:1,completed:[card],albums:[]});
+  client.put(catalogId,catalog);
+  await client.confirm(key);await client.confirm(catalogId);
+  await client.list();
+  block='catalog';
+  assert.equal(await client.deleteCard(card.id),false);
+  assert.equal(client.deletedCards.size,0);
+  assert.equal(client.entries.get(catalogId).dirty,false);
+  assert.equal((await client.open(key)).completed[0].id,card.id);
+  block='none';
+  const other=new DraftBook(id,request);
+  await other.list();
+  other.put(catalogId,{...catalog,childAlbums:true});
+  await other.confirm(catalogId);
+  assert.equal(await client.deleteCard(card.id),false);
+  assert.equal(client.deletedCards.size,0);
+  assert.equal((await request('/'+catalogId)).payload.snapshot.childAlbums,true);
+  await client.list();
+  block='delete';
+  assert.ok(await client.deleteCard(card.id));
+  assert.equal(client.entries.get(key).status,'removeError');
+  assert.equal(client.entries.get(key).local,undefined);
+  const fresh=new DraftBook(id,request);
+  await fresh.list();
+  assert.equal(fresh.takeIncoming().cards.length,0);
+  assert.equal((await fresh.open(catalogId)).childAlbums,true);
+  await assert.rejects(request('/'+key),{status:404});
+});

@@ -6,7 +6,7 @@ import Svg,{Line,Path,Polygon} from 'react-native-svg';
 import {Ionicons} from '@expo/vector-icons';
 import {detect,rectify,valid,type DetectionInfo,type FoldHint} from './cropEngine';
 import {contains,insideHint,orient,resize,translate,detectSpread,nearestEdge,rotateOutline,validOutline} from './cropGeometry';
-import {fromPages,splitCorners,type Guide} from './Crease';
+import {fromPages,sourcePages,turn,type Guide} from './cropGeometry';
 import {pixels,encode} from './cropPixels';
 import {colors,fonts} from './shared';
 
@@ -28,17 +28,6 @@ type Props={
 const full=[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}];
 const corners=['Top left','Top right','Bottom right','Bottom left'];
 const interpolate=(p:Point,q:Point,t:number)=>({x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t});
-
-// Use source coordinates for edits. This keeps the original unmodified and
-// lets the user change a face's rotation between visits to the crop editor.
-function turn(points:Point[],count:number) {
-  let result=points;
-  for(let n=0;n<count%4;n++) {
-    result=result.map(({x,y})=>({x:1-y,y:x}));
-    result.unshift(result.pop()!);
-  }
-  return result;
-}
 
 async function findEdges(original:ImageSourcePropType,turns:number,hint?:FoldHint) {
   const {data,width,height}=await pixels(original,450);
@@ -70,11 +59,10 @@ export async function detectPair(original:CapturedPhoto,turns:number,top:boolean
 }
 
 export async function cropPair(original:CapturedPhoto,turns:number,top:boolean,guide:Guide):Promise<[CropEdit,CropEdit]>{
-  const pair=splitCorners(guide,top);
+  const pair=sourcePages(guide,top,turns);
   if(!pair.every(valid))throw Error('Check the crease');
   const source=await pixels(original,2600);
-  const make=async(edges:Point[])=>{
-    const points=turn(edges,4-turns);
+  const make=async(points:Point[])=>{
     const photo=await encode(rectify(source.data,source.width,source.height,points,2200));
     return {points,photo};
   };

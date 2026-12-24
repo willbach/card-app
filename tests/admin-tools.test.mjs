@@ -62,9 +62,9 @@ test('network failure or an old request that resolves after cancellation fails c
  assert.equal(await check(undefined,endpoint,controller.signal),0);
 });
 
-test('signed-in Android collections never offer the sample, even to administrators',()=>{
+test('signed-in Android and iOS collections never offer the sample, even to administrators',()=>{
   for(const platform of ['android','ios','web']){
     assert.equal(canPreviewCollection(false,platform),false);
-    assert.equal(canPreviewCollection(true,platform),platform!=='android');
+    assert.equal(canPreviewCollection(true,platform),platform==='web');
   }
 });

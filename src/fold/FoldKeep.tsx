@@ -1,5 +1,4 @@
-import {useAndroidTyping} from '../components/KeyboardViewport';
-import {CollectionOffset} from './collectionOffset';
+import {useKeyboardTyping} from '../components/KeyboardViewport';
 import {openedMemory} from './releasePrompts';
 import {HintTarget,HintLayer} from './Hints';
 import {collectionTip} from './hintState';
@@ -196,8 +195,6 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
   const [replays,setReplays]=useState(0);
   const [preview,setPreview]=useState('');
   useAccountPreferences(!demoTab&&!preview?scope:undefined);
-  const [headerBottom,setHeaderBottom]=useState(0);
-  const [bannerHeight,setBannerHeight]=useState(0);
   const [scanBackground,setScanBackground]=useState('');
   const [draftId,setDraftId]=useState<string>();
   const [toast,setToast]=useState('');
@@ -286,10 +283,29 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
       ? old.map(item => item.id === c.id ? c : item)
       : [c,...old]);
   };
+  const onDeleted=demoTab?undefined:(id:string)=>{
+    setCards(old=>old.filter(c=>c.id!==id));
+    editThanks(old=>{
+      if(!old.has(id))return old;
+      const next=new Map(old);
+      next.delete(id);
+      return next;
+    });
+    closeEditor();
+    setViewing(null);
+    showGallery(undefined);
+    setScanId(null);
+    // A saved scan and a note editor hold their own snapshot. Retire that
+    // screen so Back cannot reopen the deleted memory or write it back.
+    if(name==='scan'||name==='details'||name==='draft'||name==='thanksDraft'){
+      setDraftId(undefined);
+      setScreen({name:name==='scan'?'home':name==='details'?'cards':'thanks'});
+    }
+  };
   const showViewer=!!viewedCard&&!returnViewer;
   const showEditor=!!editing&&!showViewer&&!scanCard;
   const showBase=!showViewer&&!editing&&!scanCard;
-  const typing=useAndroidTyping();
+  const typing=useKeyboardTyping();
   const banner=!typing&&!!exit&&showBase&&name!=='scan';
   const exitLabel=guest?'Exit demo to create your account':'Exit demo';
   const hintScreen=scanCard?'':collectionTip(showViewer?'viewer':showEditor?'details':name,!!demoTab);
@@ -308,11 +324,10 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
       <SafeAreaView style={[s.safe,!!scanBackground&&!panel&&{backgroundColor:scanBackground}]}>
       <Masthead close={panel==='settings'} settings={()=>panelRoute(panel==='settings'?'home':'settings')}
         search={!panel&&showBase&&name==='home'&&cards.length?()=>route('cards','search'):undefined}/>
-      <View style={s.safe} onLayout={e=>setHeaderBottom(e.nativeEvent.layout.y)}>
-      <CollectionOffset.Provider value={headerBottom}>
+      <View style={s.safe}>
       <View style={[s.safe,!!scanBackground&&{backgroundColor:scanBackground}]} pointerEvents={panel?'none':'auto'}
         importantForAccessibility={panel?'no-hide-descendants':'auto'} accessibilityElementsHidden={!!panel}>
-      {banner&&<View style={s.banner} onLayout={e=>setBannerHeight(e.nativeEvent.layout.height)}>
+      {banner&&<View style={s.banner}>
         <Text style={[s.label,s.bannerLabel]}>Sample collection</Text>
         {name==='home'&&<Pressable accessibilityRole="button" onPress={()=>setReplays(n=>n+1)} style={s.bannerAction}>
           <Text style={s.bannerText}>Replay tips</Text>
@@ -322,7 +337,6 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
           <Text style={s.bannerText}>{Platform.OS==='android'?exitLabel:'Exit demo'}</Text>
         </Pressable>
       </View>}
-      <CollectionOffset.Provider value={headerBottom+(banner?bannerHeight:0)}>
       <EdgeBack enabled={!panel&&showBase&&(name!=='home'||!!exit)}
         back={()=>name==='home'?exit?.(false):route('home')}
         style={[s.container,name==='scan'&&{maxWidth:960},!showBase&&{display:'none'}]}>
@@ -338,16 +352,15 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
                 setToast(guest?'Draft saved on this device':cloud?'Scan progress saved':'Scan progress saved for this session only');
               }} cards={cards} route={route} initialAlbum={typeof data==='string'&&data!=='Other'?data:undefined}
               suspended={!!panel||!!viewing||!!editing||!!scanCard} onClose={()=>typeof data==='string'?route('albums',data):route('home')} onSave={update} /> :
-              <Sections key={name+':'+(typeof data==='string'?data:data?.id??'')} name={name} data={data} cards={cards} route={route} update={update} />}
+              <Sections key={name+':'+(typeof data==='string'?data:data?.id??'')} name={name} data={data} cards={cards} route={route} update={update} onDeleted={onDeleted} />}
         </View>
         {!!toast&&name==='home'&&<View pointerEvents="none" style={{position:'absolute',bottom:86,alignSelf:'center',backgroundColor:'#432F27',borderRadius:24,maxWidth:'92%',paddingHorizontal:20,paddingVertical:12}}>
           <Text accessibilityLiveRegion="polite" style={[s.label,{color:'white',textAlign:'center'}]}>{toast}</Text>
         </View>}
         {!typing&&name!=='scan' && <Tabs current={active} route={route} demo={!!demoTab}/>}
       </EdgeBack>
-      </CollectionOffset.Provider>
       {editing && <EdgeBack enabled={!panel&&showEditor} style={[s.container,!showEditor&&{display:'none'}]}>
-        <Sections name="details" data={editing} cards={cards} route={route} update={update} />
+        <Sections name="details" data={editing} cards={cards} route={route} update={update} onDeleted={onDeleted} />
       </EdgeBack>}
       {showViewer && <Viewer key={viewedCard.id+':'+viewedCard.images.length} card={viewedCard}
         gallery={!editing&&name!=='details'&&viewedCard.format==='artwork'?
@@ -370,7 +383,6 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
           <Sections name={panel} cards={cards} route={panelRoute} update={update}/>
         </EdgeBack>
       </View>}
-      </CollectionOffset.Provider>
       </View>
       </SafeAreaView>
       </HintLayer>

@@ -1,5 +1,4 @@
 import {FormScrollView,KeyboardViewport} from '../components/KeyboardViewport';
-import {useCollectionOffset} from './collectionOffset';
 import {HintTarget} from './Hints';
 import {byline,ageAt,childMemories} from './artwork';
 import {confirmBack} from './confirmBack';
@@ -12,7 +11,7 @@ import {deletionNotice,finishDeletion} from '../lib/accountDeletion';
 import {deleteAccount,freeMembership} from '../lib/api';
 import {CardPhoto} from './CardPhoto';
 import ThankTracker,{ThankDate,NoteMode,NoteProgress,SentCheck} from './ThankTracker';
-import {activeNotes,individual,editNote,outstanding,activeReminders} from './senders';
+import {activeNotes,individual,editNote,outstanding,activeReminders,allReminderIds} from './senders';
 import {pendingOrder} from './thankOrder';
 import {thankDue} from './planner';
 import {useThankSchedule,type RecipientFormHandle} from './Sending';
@@ -22,7 +21,7 @@ import React, { useState } from 'react';
 import { Image, type ImageSource } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  Alert, KeyboardAvoidingView, Modal, Linking, Platform, Pressable, StyleSheet, Switch,
+  Alert, Modal, Keyboard, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch,
   Text, TextInput, View, useWindowDimensions, type ImageSourcePropType,
 } from 'react-native';
 import { Card, images, colors, fonts } from './shared';
@@ -44,6 +43,7 @@ type Props = {
   cards: Card[];
   route: (name: string, data?: any,gallery?:Card[]) => void;
   update: (card: Card) => void;
+  onDeleted?: (cardId: string) => void;
 };
 type Icon = React.ComponentProps<typeof Ionicons>['name'];
 const who = (c: Card) => c.format==='artwork'?byline(c):cardByline(c);
@@ -336,8 +336,8 @@ function GroupInput({add,cancel}:{add:(name:string)=>void;cancel:()=>void}){
   return <Modal transparent animationType="fade" onRequestClose={cancel} onShow={()=>field.current?.focus()}>
     <KeyboardViewport>
     <FormScrollView style={{flex:1,backgroundColor:'#22161066'}} keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{flexGrow:1,paddingHorizontal:20,paddingTop:Platform.OS==='android'?16:'26%',paddingBottom:16,
-        justifyContent:Platform.OS==='android'?'center':'flex-start'}}>
+      contentContainerStyle={{flexGrow:1,paddingHorizontal:20,paddingTop:Platform.OS==='web'?'26%':16,paddingBottom:16,
+        justifyContent:Platform.OS==='web'?'flex-start':'center'}}>
       <View style={{backgroundColor:'#fffcf8',padding:18,gap:12,borderRadius:18}}>
         <Text style={s.sub}>Add group</Text>
         <TextInput ref={field} defaultValue="" onChangeText={set} maxLength={40} style={[s.text,s.input]}
@@ -568,10 +568,63 @@ function Summary({ card, route }: { card: Card; route: Props['route'] }) {
   </Pressable>;
 }
 
-function Details({ data, cards, route, update }: Props) {
+function DeleteMemory({card,onDeleted}:{card:Card;onDeleted:(id:string)=>void}) {
+  const book=useBook();
+  const [dialog,setDialog]=useState<'closed'|'confirm'|'busy'|'failed'>('closed');
+  const pending=React.useRef(false);
+  const label=card.format==='artwork'?'Delete artwork':'Delete card';
+  const cancel=()=>{if(!pending.current)setDialog('closed');};
+  const remove=async()=>{
+    if(pending.current||dialog==='closed')return;
+    pending.current=true;
+    setDialog('busy');
+    let removed=false;
+    try{
+      removed=await book.deleteCard(card.id,allReminderIds(card));
+    }catch{
+      // Keep the editor and its unsaved changes available for a retry.
+    }
+    if(removed){onDeleted(card.id);return;}
+    pending.current=false;
+    setDialog('failed');
+  };
+  return <>
+    <Pressable accessibilityRole="button" onPress={()=>{Keyboard.dismiss();setDialog('confirm');}}
+      style={[s.line,{minHeight:48,justifyContent:'center',marginTop:12}]}>
+      <Glyph icon="trash-outline" color="#9B303C" size={18}/>
+      <Text style={[s.text,{color:'#9B303C'}]}>{label}</Text>
+    </Pressable>
+    {dialog!=='closed'&&<Modal transparent visible onRequestClose={cancel}>
+      <KeyboardViewport><View style={s.deleteBackdrop}>
+        <ScrollView accessibilityViewIsModal style={s.deleteSheet} contentContainerStyle={{padding:22,gap:12}}>
+          <Text style={[s.sub,s.center]} accessibilityRole="header">{label}?</Text>
+          <Text style={[s.text,s.center]}>{card.title}</Text>
+          <Text style={[s.text,s.center]}>This removes it from your collection and all albums, including its scans and notes. You can’t undo this.</Text>
+          {dialog==='failed'&&<Text accessibilityRole="alert" style={[s.small,s.center,{color:'#9B303C'}]}>
+            We couldn’t confirm deletion. Check your connection and try again.
+          </Text>}
+          {dialog==='busy'?<Text accessibilityLiveRegion="polite" style={[s.text,s.center]}>Deleting…</Text>:<>
+            <Action label="Cancel" secondary press={cancel}/>
+            <Pressable accessibilityRole="button" onPress={remove} style={[s.button,{backgroundColor:'#9B303C'}]}>
+              <Text style={[s.text,{color:'white'}]}>{label}</Text>
+            </Pressable>
+          </>}
+        </ScrollView>
+      </View></KeyboardViewport>
+    </Modal>}
+  </>;
+}
+
+function Details(props:Props){
+  const card=props.cards.find(c=>c.id===props.data?.id);
+  if(!card)return <Bar title="Memory unavailable" back={()=>props.route('back')}/>;
+  return <DetailsForm {...props} current={card}/>;
+}
+
+function DetailsForm({ current, cards, route, update, onDeleted }: Props & {current:Card}) {
   const book=useBook();
   const albums=useAlbums();
-  const [draftCard, set] = useState<Card>(() => cards.find(c => c.id === data?.id) ?? cards[0]);
+  const [draftCard, set] = useState<Card>(current);
   const original=React.useRef(draftCard);
   const listForm=React.useRef<RecipientFormHandle>(null);
   const previousScreen=()=>{
@@ -580,7 +633,6 @@ function Details({ data, cards, route, update }: Props) {
   };
   // Scan replacements commit separately. Keep unsaved metadata, but never
   // overwrite a newly saved photo with a stale copy from this form.
-  const current=cards.find(c=>c.id===draftCard.id)??draftCard;
   const card={...draftCard,format:current.format,images:current.images,faceLabels:current.faceLabels};
   const [invalid, setInvalid] = useState(false);
   const save = (draft = false) => {
@@ -607,6 +659,7 @@ function Details({ data, cards, route, update }: Props) {
     {card.thank&&!card.sent&&<Action label="Write a thank-you" secondary press={() => save(true)} />}
     {invalid&&!validDate(card.date)&&<Text style={s.small}>Check the date or year above before saving.</Text>}
     <Action label="Save changes" press={() => save()} />
+    {onDeleted&&!current.sampleGroup&&<DeleteMemory card={current} onDeleted={onDeleted}/>}
   </>;
 }
 
@@ -913,15 +966,16 @@ export default function Sections(props: Props) {
   const admin=useAdminTools();
   const Screen = !admin&&testRoute(props.name) ? Settings : screens[props.name] ?? Gallery;
   const key = props.name + ':' + (props.data?.id ?? props.data ?? '') + ':' + (props.data?.reminderId??'');
-  const keyboardOffset=useCollectionOffset();
-  return <KeyboardAvoidingView keyboardVerticalOffset={keyboardOffset} style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+  return <View style={s.fill}>
     <FormScrollView key={key} contentContainerStyle={s.container} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
       <Screen {...props} cards={props.name==='people'?props.cards.filter(c=>c.format!=='artwork'):props.cards} />
     </FormScrollView>
-  </KeyboardAvoidingView>;
+  </View>;
 }
 
 const s = StyleSheet.create({
+  deleteBackdrop:{flex:1,padding:18,justifyContent:'center',alignItems:'center',backgroundColor:'#34271CAD'},
+  deleteSheet:{flexGrow:0,width:'100%',maxWidth:400,maxHeight:'90%',borderRadius:22,backgroundColor:colors.paper},
   fill: { flex: 1 },
   center: { textAlign: 'center' },
   container: { width: '100%', maxWidth: 480, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 36, alignSelf: 'center' },

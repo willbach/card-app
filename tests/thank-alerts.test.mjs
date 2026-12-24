@@ -74,3 +74,25 @@ test('quick delays advance from a future reminder across month boundaries and DS
   assert.equal(minimum,+new Date(2030,2,30,9));
   assert.equal(reconcileThanks([],known,[{id,date,laterAt:earlier,minimum}])[0].later.at,minimum);
 });
+
+test('deleting a card cancels shared, individual and snoozed alerts without changing another card or list',()=>{
+  const removed={sender:'One',thank:true,additionalSenders:['Two'],thankReminder:{id,date},individualNotes:[
+    {name:'One',sent:false,thankReminder:{id:crypto.randomUUID(),date}},
+    {name:'Two',sent:false,thankReminder:{id:crypto.randomUUID(),date}}
+  ]};
+  const retired=new Set(allReminderIds(removed));
+  assert.equal(retired.size,3);
+  const old=[later,...removed.individualNotes.map(n=>({id:n.thankReminder.id,reminderDate:date})),unseen];
+  const entries=[{person:{name:'One'},memberships:[{list:'Christmas 2030',id:crypto.randomUUID(),sent:'',reminderDate:'2030-12-01'}]}];
+  for(const cards of [[removed],[{...removed,thankMode:'individual'}],[]]){
+    // The scan may still be rendered, or already absent on a cold reopen.
+    const thanks=reconcileThanks(old,new Set(),cards.flatMap(activeReminders),retired);
+    assert.deepEqual(thanks,[unseen]);
+    assert.equal(reconcileThanks(thanks,new Set(),[],retired),thanks);
+    const snapshot=JSON.parse(reminderSnapshot({...plan,entries,thanks}));
+    assert.deepEqual(snapshot.entries,entries);
+    const server=planSchema.parse({...snapshot,version:1,zone:'Europe/Lisbon'});
+    const {events}=project(server,Date.UTC(2030,0,1));
+    assert.deepEqual(new Set(events.map(e=>e.id)),new Set([other,entries[0].memberships[0].id]));
+  }
+});

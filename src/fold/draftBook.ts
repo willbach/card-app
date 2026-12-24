@@ -15,13 +15,13 @@ export type ScanState={
   reviewBatch:boolean;reviewLater:boolean;
 };
 export const catalogId='foldkeep-albums-v1';
-export type Snapshot={schema:1;people?:import('./people').PeopleSnapshot;birthdays?:[string,string][];childAlbums?:boolean;portraits?:[string,{uri:string}|null][];catalog?:[string,string][];thankYous?:[string,ThankRecord][];state?:ScanState;completed:Card[];albums:AlbumBackup};
+export type Snapshot={schema:1;deletedCards?:string[];retiredReminders?:string[];people?:import('./people').PeopleSnapshot;birthdays?:[string,string][];childAlbums?:boolean;portraits?:[string,{uri:string}|null][];catalog?:[string,string][];thankYous?:[string,ThankRecord][];state?:ScanState;completed:Card[];albums:AlbumBackup};
 type Summary={kind:'single'|'batch'|'completed'|'catalog';title:string;subtitle:string;cards:number;finished?:number};
 type Listing={id:string;summary:Summary;version:number;updatedAt:number};
 type Manifest=Listing&{payload:{mutation:string;snapshot:unknown};imageIds:string[]};
 type Status='session'|'pending'|'saved'|'error'|'conflict'|'loading'|'removing'|'oversize'|'removeError'|'loadError';
 export type Entry=Listing&{status:Status;local?:Snapshot;uploaded:Set<string>;dirty?:boolean;busy?:Promise<void>;
-  removing?:boolean;timer?:ReturnType<typeof setTimeout>;attempt?:string;remote?:string};
+  confirmationUntil?:number;removing?:boolean;timer?:ReturnType<typeof setTimeout>;attempt?:string;remote?:string};
 export type Transport=<T>(path:string,method?:string,body?:object)=>Promise<T>;
 const statusOf=(error:unknown)=>(error as {status?:number}|null)?.status;
 const prefix='data:image/jpeg;base64,';
@@ -47,6 +47,10 @@ function summarize({state:s,completed,catalog}:Snapshot):Summary{
 // retransmit images and an interrupted upload leaves the last version readable.
 export class DraftBook {
   entries=new Map<string,Entry>();
+  readonly deletedCards=new Set<string>();
+  readonly retiredReminders=new Set<string>();
+  private deleting=false;
+  private publishingDeletion=false;
   private ids=new WeakMap<object,string>();
   private listeners=new Set<()=>void>();
   private revision=0;
@@ -74,7 +78,7 @@ export class DraftBook {
     }
   }
   async list(){
-    if(!this.request||this.listing)return;
+    if(!this.request||this.listing||this.deleting)return;
     this.listing=true;this.listError=false;this.listStatus=undefined;this.changed();
     try{
       const data=await this.readCloud<{drafts:Listing[]}>('');
@@ -82,7 +86,7 @@ export class DraftBook {
         if(!validListing(row))continue;
         const old=this.entries.get(row.id);
         if([...this.entries.values()].some(entry=>entry.remote===row.id))continue;
-        if(!old||(!old.local&&old.status==='saved'&&row.version>old.version))
+        if(!old||((!old.local||row.id===catalogId)&&old.status==='saved'&&!old.busy&&!old.dirty&&row.version>old.version))
           this.entries.set(row.id,{...row,status:'saved',uploaded:new Set()});
       }
       // Resolve the album catalog first, then the newest scans. A draft can
@@ -91,13 +95,17 @@ export class DraftBook {
       const rows=[...this.entries.values()].filter(e=>!e.local&&!e.removing&&
         (e.summary.kind==='catalog'||e.summary.kind==='completed'||(e.summary.finished??e.summary.cards)>0))
         .sort((a,b)=>Number(b.summary.kind==='catalog')-Number(a.summary.kind==='catalog')||b.updatedAt-a.updatedAt);
-      for(const row of rows)await this.open(row.id);
+      for(const row of rows){
+        await this.open(row.id);
+        // A missing catalog may hide a deletion that still needs image cleanup.
+        if(row.summary.kind==='catalog'&&!row.local)break;
+      }
       this.catalogReady=![...this.entries.values()].some(e=>e.summary.kind==='catalog'&&!e.local);
     }catch(error){this.listError=true;this.listStatus=statusOf(error);}
     finally{this.listing=false;this.changed();}
   }
   takeIncoming(){
-    const snapshots=this.incoming.splice(0);
+    const snapshots=this.incoming.splice(0).map(data=>this.prune(data)).filter(data=>data.state||data.catalog||data.completed.length);
     const cards=new Map<string,Card>();
     for(const data of snapshots)for(const card of [...data.completed].reverse())
       if(!cards.has(card.id))cards.set(card.id,card);
@@ -138,9 +146,21 @@ export class DraftBook {
           s.stage==='details'&&!s.queue[s.position]||s.stage==='review'&&!s.draft||
           (s.retake||s.originals)&&!s.faces[s.index])throw Error();
       }
-      this.incoming.push(payload);
+      if(payload.catalog){
+        for(const keys of [payload.deletedCards,payload.retiredReminders]){
+          if(keys!==undefined&&(!Array.isArray(keys)||!keys.every(validId)))throw Error();
+        }
+        for(const key of payload.deletedCards??[])this.deletedCards.add(key);
+        for(const key of payload.retiredReminders??[])this.retiredReminders.add(key);
+      }
+      const incoming=this.prune(payload);
+      if(incoming.state||incoming.catalog||incoming.completed.length)this.incoming.push(incoming);
       e.local=payload;e.summary=row.summary;e.version=row.version;e.updatedAt=row.updatedAt;
       e.uploaded=new Set(row.imageIds);e.status='saved';
+      if(payload.completed.some(card=>this.deletedCards.has(card.id))){
+        await this.cleanEntry(e);
+        return this.entries.get(id)?.local;
+      }
       return payload;
     }catch{e.status='loadError';}
     finally{this.changed();}
@@ -167,9 +187,12 @@ export class DraftBook {
     const previous=this.entries.get(id);
     if(previous?.removing)return;
     if(!this.cloud&&!local.state){this.entries.delete(id);this.changed();return;}
+    local=this.prune(local);
+    if(!local.state&&!local.catalog&&!local.completed.length)return;
     const summary=summarize(local);
     const e:Entry=previous??{id,summary,version:0,updatedAt:Date.now(),status:'session',uploaded:new Set()};
     e.local=local;e.summary=summary;e.updatedAt=Date.now();
+    e.confirmationUntil=undefined;
     this.entries.set(id,e);
     if(this.cloud){
       e.dirty=true;
@@ -229,7 +252,7 @@ export class DraftBook {
   }
   async flush(id:string):Promise<void>{
     const e=this.entries.get(id);
-    if(!this.request||!e)return;
+    if(!this.request||!e||id===catalogId&&this.publishingDeletion)return;
     if(e.timer){clearTimeout(e.timer);e.timer=undefined;}
     if(e.busy){await e.busy;return;}
     if(!e.dirty||e.status==='conflict'||e.removing)return;
@@ -240,7 +263,12 @@ export class DraftBook {
           e.dirty=false;
           await this.upload(e);
         }
-        if(!e.removing)e.status='saved';
+        if(!e.removing){
+          e.status='saved';
+          // Only a completed upload starts the transient scanner confirmation.
+          // Opening a saved record or returning to it must not restart the timer.
+          if(e.summary.kind==='completed'&&e.version>0)e.confirmationUntil=Date.now()+2500;
+        }
       }catch(err){
         e.dirty=true;
         if(!e.removing&&e.status!=='conflict')e.status=statusOf(err)===413?'oversize':'error';
@@ -253,7 +281,7 @@ export class DraftBook {
   // Wait for the upload loop and any queued replacement before leaving the scanner.
   async confirm(id:string):Promise<boolean>{
     const entry=this.entries.get(id);
-    if(!entry?.local||entry.removing)return false;
+    if(!entry?.local||entry.removing||id===catalogId&&this.publishingDeletion)return false;
     if(!this.cloud)return entry.status==='session';
     do{
       await this.flush(id);
@@ -272,6 +300,104 @@ export class DraftBook {
     }
     if(e.status==='error')e.uploaded.clear();
     void this.flush(id);
+  }
+  // Keep opaque tombstones in the catalog, never in the card or image blobs.
+  // This also filters a late scanner autosave, an older duplicate or a stale
+  // thank-you edit after the original scan document has already been removed.
+  private prune(data:Snapshot):Snapshot{
+    if(!this.deletedCards.size&&!this.retiredReminders.size)return data;
+    const completed=data.completed.filter(c=>!this.deletedCards.has(c.id));
+    const removed=data.completed.length-completed.length;
+    const next={...data,completed};
+    if(removed&&data.state)next.state={...data.state,count:Math.max(0,data.state.count-removed)};
+    if(data.thankYous)next.thankYous=data.thankYous.filter(([id])=>!this.deletedCards.has(id));
+    if(data.catalog){
+      next.deletedCards=[...this.deletedCards];
+      next.retiredReminders=[...this.retiredReminders];
+    }
+    return next;
+  }
+  private async cleanEntry(entry:Entry){
+    if(!entry.local||entry.removing||!entry.local.completed.some(c=>this.deletedCards.has(c.id)))return;
+    const data=this.prune(entry.local);
+    if(!data.completed.length&&!data.state&&!data.catalog){
+      // A failed DELETE remains retryable, without retaining its old title or images.
+      entry.local=undefined;
+      entry.summary={kind:'completed',title:'Deleted card',subtitle:'',cards:0};
+      await this.remove(entry.id);
+    }else{
+      // The upload serializer retains every image still referenced anywhere,
+      // including queued cards, unfinished pages and shared originals.
+      this.put(entry.id,data);
+      await this.flush(entry.id);
+    }
+  }
+  async deleteCard(id:string,reminders:string[]=[]):Promise<boolean>{
+    if(!validId(id)||this.deleting||this.listing||this.listError)return false;
+    const targets=[...this.entries.values()].filter(e=>e.local?.completed.some(c=>c.id===id));
+    if(this.request&&!targets.length)return this.deletedCards.has(id);
+    if(this.request&&!this.catalogReady){
+      await this.list();
+      if(this.deleting||this.listing||this.listError||!this.catalogReady)return false;
+    }
+    this.deleting=true;
+    try{
+      const retired=new Set([...this.retiredReminders,...reminders.filter(validId)]);
+      const remember=(item:Card|ThankRecord)=>{
+        for(const r of [item.thankReminder,...(item.individualNotes??[]).map(n=>n.thankReminder)])
+          if(r&&validId(r.id))retired.add(r.id);
+      };
+      if(this.request){
+        if(!this.catalogReady||this.listError)return false;
+        for(const entry of targets)if(!await this.confirm(entry.id))return false;
+        const catalog=this.entries.get(catalogId);
+        if(catalog&&!await this.confirm(catalogId))return false;
+        this.publishingDeletion=true;
+        const base:Snapshot=catalog?.local??{schema:1,completed:[],catalog:[],albums:[]};
+        for(const [key,note] of base.thankYous??[])if(key===id)remember(note);
+        const albums=new Map(base.albums.map(row=>[row[0],row]));
+        for(const entry of targets){
+          if(!entry.local||entry.removing||entry.dirty||entry.status!=='saved')return false;
+          for(const card of entry.local.completed)if(card.id===id)remember(card);
+          // Legacy scans can be the sole record of an album. Never merge an
+          // old backup into a catalog where the user may have deleted it.
+          if(!catalog)for(const row of entry.local.albums)if(!albums.has(row[0]))albums.set(row[0],row);
+        }
+        const data:Snapshot={...base,albums:[...albums.values()],deletedCards:[...this.deletedCards,id],
+          retiredReminders:[...retired],thankYous:base.thankYous?.filter(([key])=>key!==id)};
+        // Stage separately: a rejected write must never enter the autosave queue.
+        const candidate:Entry={id:catalogId,summary:summarize(data),local:data,status:'saved',updatedAt:Date.now(),
+          uploaded:new Set(catalog?.uploaded),version:catalog?.version??0};
+        try{await this.upload(candidate);}
+        catch(error){
+          if(statusOf(error)===409||!candidate.attempt)return false;
+          // The server might have committed the request before the connection dropped.
+          const row=await this.request<Manifest>('/'+catalogId);
+          if(row.payload.mutation!==candidate.attempt)return false;
+          candidate.version=row.version;
+        }
+        const latest=this.entries.get(catalogId);
+        if(latest?.dirty){
+          latest.version=candidate.version;
+          latest.uploaded=candidate.uploaded;
+        }else this.entries.set(catalogId,candidate);
+      }
+      this.deletedCards.add(id);
+      for(const key of retired)this.retiredReminders.add(key);
+      const current=this.entries.get(catalogId);
+      if(current?.local)current.local=this.prune(current.local);
+      this.incoming=this.incoming.map(data=>this.prune(data));
+      this.changed();
+      for(const entry of targets)await this.cleanEntry(entry);
+      return true;
+    }catch{return false;}
+    finally{
+      this.deleting=false;
+      if(this.publishingDeletion){
+        this.publishingDeletion=false;
+        if(this.entries.get(catalogId)?.dirty)void this.flush(catalogId);
+      }
+    }
   }
   async discard(id:string){
     const e=this.entries.get(id);

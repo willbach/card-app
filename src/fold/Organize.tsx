@@ -213,8 +213,9 @@ export default function Organize({card, cards, onChange, formRef, onListSave}: P
   };
   const senders = [card.sender, ...(card.additionalSenders ?? [])].map(name=>name.trim().toLowerCase()==='unknown'?'':name);
   const setSenders = ([sender, ...additionalSenders]: string[]) => onChange(changeSenders(card,sender,additionalSenders));
+  const calendar=Platform.OS==='android'||Platform.OS==='ios';
   const field = (key: 'medium'|'title'|'date'|'recipient'|'occasion'|'event'|'relationship'|'memory'|'gift'|'reminder', label:string, placeholder='') =>
-    key==='date'&&Platform.OS==='android'
+    key==='date'&&calendar
       ? <MemoryDateField key={card.id} label={label} value={card.date} change={date=>patch({date})}/>
       : <View key={key} style={s.field}>
       <Text style={s.label}>{label}</Text>
@@ -267,7 +268,7 @@ export default function Organize({card, cards, onChange, formRef, onListSave}: P
       </React.Fragment>)}
     </View>
     <Recipient key={card.sent?'sent':'received'} menu={menu} card={card} cards={cards} onChange={onChange}/>
-    <View style={Platform.OS==='android'?{gap:12}:s.row}>{field('date','Date or year','YYYY-MM-DD')}{field('occasion','Occasion','Birthday')}</View>
+    <View style={calendar?{gap:12}:s.row}>{field('date','Date or year','YYYY-MM-DD')}{field('occasion','Occasion','Birthday')}</View>
     </>}
     {!validDate(card.date)&&<Text style={s.error}>Enter a year or a full date, e.g. 2025 or 2025-12-25.</Text>}
     <View style={{gap:6}}>

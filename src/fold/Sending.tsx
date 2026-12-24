@@ -1,5 +1,4 @@
 import {FormScrollView,KeyboardViewport} from '../components/KeyboardViewport';
-import {useCollectionOffset} from './collectionOffset';
 import {useNotificationPrompt} from './useNotificationPrompt';
 import {useBook} from './Drafts';
 import {activeReminders,allReminderIds,distinctNames,markReminder,peopleNames} from './senders';
@@ -12,7 +11,7 @@ import {randomUUID} from 'expo-crypto';
 import {activeDefault,validReminderDate,delayReminder,thankDue,localTime,parseTime,postpone,reminderSnapshot,restoreSnapshot} from './planner';
 import {accent,filled} from './preferences';
 import React, {useContext, useEffect, useRef, useState} from 'react';
-import {useWindowDimensions, ActivityIndicator, Linking, Alert, AppState, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {useWindowDimensions, ActivityIndicator, Linking, Alert, AppState, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {Card, colors, fonts, type ThankReminder} from './shared';
 import {putRecipient,importRecipients,matchGuestLists,type RecipientEdit} from './planner';
@@ -96,15 +95,17 @@ function usePlanner({scope,session,demo,cards,canOpen,onThankSent,openThank}:Pla
     return ()=>{clearInterval(timer);subscription.remove();};
   },[retry]);
   const hydrated=!book.cloud||book.catalogReady;
+  const retired=book.retiredReminders;
   useEffect(()=>{
-    if(!ready||!hydrated)return;
+    // Remember cards even if the user deletes one while the plan is retrying.
     for(const card of cards)for(const id of allReminderIds(card))known.current.add(id);
+    if(!ready||!hydrated)return;
     const ids=new Set(known.current);
     const active=cards.flatMap(activeReminders).map(note=>({
       ...note,minimum:thankDue(note.date,time)?.getTime(),
     }));
-    setThanks(current=>reconcileThanks(current,ids,active));
-  },[cards,ready,hydrated,time,zone]);
+    setThanks(current=>reconcileThanks(current,ids,active,retired));
+  },[cards,ready,hydrated,time,zone,retired,retired?.size]);
   React.useLayoutEffect(()=>{
     if(!connected||!ready)return;
     let active=true;
@@ -211,7 +212,7 @@ function usePlanner({scope,session,demo,cards,canOpen,onThankSent,openThank}:Pla
   const alerts=new Map(thanks.map(alert=>[alert.id,alert]));
   const thankRows=cards.flatMap(card=>activeReminders(card).flatMap(note=>{
     const alert=alerts.get(note.id);
-    if(!alert||alert.reminderDate!==note.date)return [];
+    if(!alert||alert.reminderDate!==note.date||retired?.has(note.id))return [];
     const due=thankDue(note.date,time,alert.later?.at,note.laterAt);
     if(!due)return [];
     return [{card,note,alert,due}];
@@ -858,8 +859,7 @@ export function Sending({back,cards}:{back:()=>void;cards:Card[]}) {
   const go=(destination:string)=>{close();select(destination);};
   const previous=()=>expanded?expand(false):form!==null||creating||remove?close():list?go(''):back();
   useEdgeBack(previous);
-  const keyboardOffset=useCollectionOffset();
-  return <KeyboardAvoidingView keyboardVerticalOffset={keyboardOffset} style={s.fill} behavior={Platform.OS==='ios'?'padding':undefined}>
+  return <View style={s.fill}>
     <FormScrollView key={list+'|'+form} contentContainerStyle={s.container} keyboardShouldPersistTaps="handled">
       <View style={s.row}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.back} onPress={previous}>
@@ -930,7 +930,7 @@ export function Sending({back,cards}:{back:()=>void;cards:Card[]}) {
       <Text style={s.note}>{connected?(native&&!enabled?'Enable push in Settings. ':'')+'Reminder details sync with your account. Addresses and notes clear on reload.':'Preview only. Lists and reminders clear when you reload. No notifications are sent.'}</Text>
       </>}
     </FormScrollView>
-  </KeyboardAvoidingView>;
+  </View>;
 }
 
 const s=StyleSheet.create({

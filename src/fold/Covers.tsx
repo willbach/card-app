@@ -8,7 +8,7 @@ import {randomUUID} from 'expo-crypto';
 import {OwnerAvatar,ChildAvatar,ChildPhotoEditor,useChildPhotos} from './PersonPhotos';
 import {accent,filled} from './preferences';
 import React,{createContext,useContext,useId,useState} from 'react';
-import {KeyboardAvoidingView,Modal,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View,useWindowDimensions} from 'react-native';
+import {Modal,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View,useWindowDimensions} from 'react-native';
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import {Image} from 'expo-image';
 import {Ionicons} from '@expo/vector-icons';
@@ -299,7 +299,7 @@ export function ChildPicker({selected,includeMe,toggle,albums=[],onRecipientCrea
     {(choosing||editing!==null)&&<Modal visible transparent animationType="fade" onRequestClose={previous}>
       <KeyboardViewport>
       <EdgeBack style={{flex:1}} enabled={!busy} back={previous}>
-        <KeyboardAvoidingView style={s.overlay} behavior={Platform.OS==='ios'?'padding':undefined}>
+        <View style={s.overlay}>
           <View style={s.childForm} accessibilityViewIsModal>
             <FormScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:12,padding:16}}>
               {choosing?<><Text style={s.title}>Edit child</Text>
@@ -340,7 +340,7 @@ export function ChildPicker({selected,includeMe,toggle,albums=[],onRecipientCrea
               </>}
             </FormScrollView>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </EdgeBack>
       </KeyboardViewport>
     </Modal>}
@@ -430,7 +430,7 @@ type Props={
 };
 
 function AlbumPreview({landscape,children}:{landscape:boolean;children:React.ReactNode}){
-  if(Platform.OS!=='android')return <View style={[s.preview,landscape&&s.side]}>{children}</View>;
+  if(Platform.OS==='web')return <View style={[s.preview,landscape&&s.side]}>{children}</View>;
   return <FormScrollView keyboardShouldPersistTaps="handled"
     style={landscape?{width:'33%',flexGrow:0}:{flexGrow:0,maxHeight:'68%'}}
     contentContainerStyle={{flexGrow:1}}>
@@ -485,7 +485,7 @@ export function CoverEditor({names,initialName,suggestion,preselected,showChildr
     <SafeAreaProvider>
       <SafeAreaView style={s.safe}>
         <EdgeBack style={{flex:1}} back={previous}>
-          <KeyboardAvoidingView style={[s.main,landscape&&{maxWidth:820}]} behavior={Platform.OS==='ios'?'padding':undefined}>
+          <View style={[s.main,landscape&&{maxWidth:820}]}>
             <View style={s.actions}>
               <Pressable style={s.button} accessibilityRole="button" onPress={close}>
                 <Text style={s.text}>Cancel</Text>
@@ -587,7 +587,7 @@ export function CoverEditor({names,initialName,suggestion,preselected,showChildr
                 </>}
               </View>
             </View>
-          </KeyboardAvoidingView>
+          </View>
         </EdgeBack>
       </SafeAreaView>
     </SafeAreaProvider>

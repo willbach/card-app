@@ -119,17 +119,77 @@ export function validOutline(points:Point[]) {
   return area>=.002;
 }
 
-// Keep the crease on the two opposite edges of the selected spread.
-// Use the original pixels for both page exports to avoid a second JPEG pass.
-export function fitCrease(frame:Point[],ends:Point[]|undefined,top:boolean) {
+// Store the guide in normalized, upright preview coordinates. Existing drafts
+// already contain both ends. Never infer one from the other or average them.
+export type Guide={frame:Point[];ends:Point[]};
+export function centered(top:boolean):Guide{
+  return {frame:[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}],
+    ends:top?[{x:0,y:.5},{x:1,y:.5}]:[{x:.5,y:0},{x:.5,y:1}]};
+}
+export function splitCorners({frame:[a,b,c,d],ends:[p,q]}:Guide,top:boolean){
+  return top?[[a,b,q,p],[p,q,c,d]]:[[a,p,q,d],[p,b,c,q]];
+}
+export function fromPages([a,b]:Point[][],top:boolean):Guide{
+  return top?{frame:[a[0],a[1],b[2],b[3]],ends:[a[3],a[2]]}
+    :{frame:[a[0],b[1],b[2],a[3]],ends:[a[1],a[2]]};
+}
+
+// Keep the corners in clockwise order starting at the new upper left.
+export function turn(points:Point[],count:number) {
+  let result=points;
+  for(let n=0;n<count%4;n++) {
+    result=result.map(({x,y})=>({x:1-y,y:x}));
+    result.unshift(result.pop()!);
+  }
+  return result;
+}
+
+// Rotate the same two page polygons the user saw back onto the original
+// pixels. Each page is then rectified independently with its own homography.
+export function sourcePages(guide:Guide,top:boolean,turns:number){
+  return splitCorners(guide,top).map(edges=>turn(edges,4-turns));
+}
+
+export function moveCrease(start:Guide,top:boolean,index:number,dx:number,dy:number,width:number,height:number):Guide {
+  if(!(width>0&&height>0&&Number.isFinite(dx)&&Number.isFinite(dy)))return start;
+  const {ends,frame}=start;
+  const target=index===2?translate(ends,dx/width,dy/height):ends.map((p,i)=>
+    i===index?{x:clamp(p.x+dx/width),y:clamp(p.y+dy/height)}:p);
+  const usable=(next:Guide)=>splitCorners(next,top).every(page=>engine.valid(page)&&
+    page.every((p,i)=>side(p,page[(i+1)%4],page[(i+2)%4])>=.001));
+  const next={frame,ends:target};
+  if(usable(next))return next;
+
+  // A large drag can fold one page back on itself. Stop just before the
+  // boundary instead of jumping to the centre or moving the other handle.
+  let lo=0,hi=1,best=start;
+  for(let n=0;n<14;n++){
+    const t=(lo+hi)/2;
+    const candidate={frame,ends:ends.map((p,i)=>target[i]===p?p:{
+      x:p.x+(target[i].x-p.x)*t,y:p.y+(target[i].y-p.y)*t,
+    })};
+    if(usable(candidate)){lo=t;best=candidate;}else hi=t;
+  }
+  return best;
+}
+
+// Only when the outer crop changes, fit edge-aligned ends to its new edges.
+// A manually shortened or extended end stays anchored to the original photo.
+export function fitCrease(frame:Point[],ends:Point[]|undefined,top:boolean,previous?:Point[]) {
   const edges=top?[[0,3],[1,2]]:[[0,1],[3,2]];
-  return {frame,ends:edges.map(([a,b],i)=>{
+  const fitted=edges.map(([a,b],i)=>{
     const start=frame[a], point=ends?.[i];
     const dx=frame[b].x-start.x,dy=frame[b].y-start.y;
     const fraction=point ? ((point.x-start.x)*dx+(point.y-start.y)*dy)/(dx*dx+dy*dy||1) : .5;
-    const t = fraction < .05 || fraction > .95 ? .5 : fraction;
+    const t=clamp(fraction,.05,.95);
     return {x:start.x+t*dx,y:start.y+t*dy};
-  })};
+  });
+  if(previous&&ends){
+    const next={frame,ends:edges.map(([a,b],i)=>
+      Math.abs(side(previous[a],previous[b],ends[i]))>1e-6?ends[i]:fitted[i])};
+    if(splitCorners(next,top).every(engine.valid))return next;
+  }
+  return {frame,ends:fitted};
 }
 
 // Prefer the captured direction. A sideways fold must pass both page checks.

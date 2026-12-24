@@ -3,22 +3,26 @@ import {Keyboard,Platform,ScrollView,TextInput,View,type ScrollViewProps} from '
 import {fieldScroll,keyboardOverlap} from '../lib/keyboardLayout';
 
 const Typing=createContext(false);
-export const useAndroidTyping=()=>useContext(Typing);
+export const useKeyboardTyping=()=>useContext(Typing);
 
 // One boundary per native window. Measure the unpadded window, never a form
 // below the header. adjustResize may already have removed the entire IME.
 export function KeyboardViewport({children}:{children:React.ReactNode}){
-  if(Platform.OS!=='android')return <>{children}</>;
-  return <AndroidViewport>{children}</AndroidViewport>;
+  if(Platform.OS==='web')return <>{children}</>;
+  return <NativeViewport>{children}</NativeViewport>;
 }
-function AndroidViewport({children}:{children:React.ReactNode}){
+function NativeViewport({children}:{children:React.ReactNode}){
   const [height,measure]=useState(0);
   const [top,setTop]=useState(()=>Keyboard.metrics()?.screenY);
   useEffect(()=>{
+    // On iOS resize as the keyboard starts moving. Confirm the final frame
+    // after rotation, predictive bar changes or a cancelled dismissal.
+    const willShow=Platform.OS==='ios'?Keyboard.addListener('keyboardWillShow',e=>setTop(e.endCoordinates.screenY)):null;
+    const willHide=Platform.OS==='ios'?Keyboard.addListener('keyboardWillHide',()=>setTop(undefined)):null;
     const show=Keyboard.addListener('keyboardDidShow',e=>setTop(e.endCoordinates.screenY));
     const hide=Keyboard.addListener('keyboardDidHide',()=>setTop(undefined));
     setTop(Keyboard.metrics()?.screenY);
-    return ()=>{show.remove();hide.remove();};
+    return ()=>{willShow?.remove();willHide?.remove();show.remove();hide.remove();};
   },[]);
   return <View style={{flex:1,paddingBottom:keyboardOverlap(height,top)}} onLayout={e=>measure(e.nativeEvent.layout.height)}>
     <Typing.Provider value={top!==undefined}>
@@ -27,9 +31,9 @@ function AndroidViewport({children}:{children:React.ReactNode}){
   </View>;
 }
 
-// Android may focus before the window shrinks. Recheck after layout settles,
+// A form may focus before the window shrinks. Recheck after layout settles,
 // using the scroll view's own bounds (including fixed headers and buttons).
-const AndroidScroll=forwardRef<ScrollView,ScrollViewProps>((props,ref)=>{
+const NativeScroll=forwardRef<ScrollView,ScrollViewProps>((props,ref)=>{
   const scroll=useRef<ScrollView|null>(null);
   const offset=useRef(0);
   const timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
@@ -60,4 +64,4 @@ const AndroidScroll=forwardRef<ScrollView,ScrollViewProps>((props,ref)=>{
     onLayout={e=>{props.onLayout?.(e);reveal();}}
     onScrollBeginDrag={e=>{clearTimeout(timer.current);props.onScrollBeginDrag?.(e);}}/>;
 });
-export const FormScrollView=Platform.OS==='android'?AndroidScroll:ScrollView;
+export const FormScrollView=Platform.OS==='web'?ScrollView:NativeScroll;

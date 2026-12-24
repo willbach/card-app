@@ -47,7 +47,15 @@ export function SaveStrip({id,exit,busy,guest}:{guest?:boolean;id:string;exit:()
   const book=useBook();
   useSyncExternalStore(book.subscribe,book.read);
   const entry=book.entries.get(id);
-  if(!entry)return null;
+  const completed=entry?.summary.kind==='completed'&&entry.status==='saved';
+  const until=completed?entry.confirmationUntil:undefined;
+  const [expired,setExpired]=useState<number>();
+  useEffect(()=>{
+    if(!until)return;
+    const timer=setTimeout(()=>setExpired(until),Math.max(0,until-Date.now()));
+    return ()=>clearTimeout(timer);
+  },[until]);
+  if(!entry||(completed&&(!until||expired===until||until<=Date.now())))return null;
   return <View style={[s.row,{backgroundColor:'#F3E6DB',paddingHorizontal:12}]}>
     <View style={{flex:1}}>{guest?<Text style={s.small}>Save a draft to finish later</Text>:<Status entry={entry}/>}</View>
     {entry.summary.kind!=='completed'&&<Pressable disabled={busy} accessibilityRole="button" style={s.link} onPress={exit}>
@@ -79,6 +87,7 @@ export function CloudLibrary({session,setCards,thankEdits}:{session?:string;setC
         void sampleDrafts.remove(localId).catch(()=>{});
       }
     }
+    for(const id of loadedNotes.current.keys())if(book.deletedCards.has(id))loadedNotes.current.delete(id);
     const incoming=book.takeIncoming();
     let draftId:string|undefined;
     const scan=session&&takeDemoScan(session,id=>{draftId=id;});
@@ -99,7 +108,7 @@ export function CloudLibrary({session,setCards,thankEdits}:{session?:string;setC
           previousPhotos.current=restored;
           restorePhotos(restored);
         }
-        for(const [id,record] of data.thankYous??[])if(!loadedNotes.current.has(id))loadedNotes.current.set(id,record);
+        for(const [id,record] of data.thankYous??[])if(!book.deletedCards.has(id)&&!loadedNotes.current.has(id))loadedNotes.current.set(id,record);
         for(const [id,name] of data.catalog??[])if(!sections.has(id))sections.set(id,name);
         for(const item of data.albums)if(!merged.has(item[0]))merged.set(item[0],item);
       }
@@ -109,7 +118,7 @@ export function CloudLibrary({session,setCards,thankEdits}:{session?:string;setC
       const notes=new Map([...loadedNotes.current,...thankEdits]);
       setCards(previous=>{
         const existing=new Set(previous.map(c=>c.id));
-        return [...previous,...incoming.cards.filter(c=>!existing.has(c.id))].map(card=>{
+        return [...previous,...incoming.cards.filter(c=>!existing.has(c.id))].filter(card=>!book.deletedCards.has(card.id)).map(card=>{
           const record=notes.get(card.id);
           if(record)card=statusFor({...card,...record,id:card.id,images:card.images});
           if(card.format==='artwork')return refreshArtists(card,id=>albums.childName(id)||sections.get(id));
@@ -142,7 +151,7 @@ export function CloudLibrary({session,setCards,thankEdits}:{session?:string;setC
     savedRevision.current=albums.revision;
     lastThankEdits.current=thankEdits;
     const notes=new Map([...loadedNotes.current,...thankEdits]);
-    book.put(catalogId,{schema:1,people:people.snapshot(),birthdays:[...albums.birthdays],childAlbums:albums.childAlbums,completed:[],portraits:[...photos].map(([key,uri])=>[key,uri?{uri}:null]),thankYous:[...notes],catalog:albums.children.map(id=>[id,albums.childName(id)]),
+    book.put(catalogId,{schema:1,people:people.snapshot(),birthdays:[...albums.birthdays],childAlbums:albums.childAlbums,completed:[],portraits:[...photos].map(([key,uri])=>[key,uri?{uri}:null]),thankYous:[...notes].filter(([id])=>!book.deletedCards.has(id)),catalog:albums.children.map(id=>[id,albums.childName(id)]),
       albums:albums.backup([...albums.records.keys()])});
     if(libraryChanged||peopleChanged)void book.flush(catalogId);
   },[session,book,revision,albums,setCards,thankEdits,photos,restorePhotos,people,peopleRevision]);

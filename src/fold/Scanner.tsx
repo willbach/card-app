@@ -10,7 +10,6 @@ import {HintTarget} from './Hints';
 import type {AlbumBackup} from './Covers';
 import {byline} from './artwork';
 import {confirmBack} from './confirmBack';
-import {useCollectionOffset} from './collectionOffset';
 import {useEdgeBack} from './EdgeBack';
 import {CardPhoto} from './CardPhoto';
 import {randomUUID} from 'expo-crypto';
@@ -25,7 +24,6 @@ import {
   Modal,
   ImageSourcePropType,
   Keyboard,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -195,7 +193,6 @@ export default function Scanner({
   route: (name: string, card: Card) => void;
 }) {
   const { height, width } = useWindowDimensions();
-  const keyboardOffset=useCollectionOffset();
   const book=useBook();
   const albums=useAlbums();
   const [scanId,changeId]=useState(()=>resumeId??randomUUID());
@@ -405,7 +402,16 @@ export default function Scanner({
     setRemoving(null);
   }
 
-  const fit = Math.min(192, (width - 65) / 2, height * 0.205);
+  // Measure the actual space between Back and the pinned iOS scan action.
+  // Leave the list scrollable for large text, landscape and short windows.
+  const [formatHeight,setFormatHeight]=useState(0);
+  const fixedStart=Platform.OS==='ios'&&stage==='choose'&&!choosingType;
+  const available=formatHeight||height-240;
+  const compact=fixedStart&&(available<520||batch||!!draft||!!progressText);
+  const maxFit=Math.min(192,(width-65)/2,height*.205);
+  const reserved=(compact?248:334)+(batch?76:0)+(format==='invitation'?46:0)
+    +(draft?114:0)+(progressText?(draft?36:92):0);
+  const fit=fixedStart?Math.max(58,Math.min(maxFit,(available-reserved)/(2*.83))):maxFit;
   const go = (next: typeof stage) => {
     setPhotoTurns(0);
     verify(null);
@@ -766,7 +772,7 @@ export default function Scanner({
   if(checking!==null&&pending)return <Crop original={pending.original} turns={photoTurns}
     spreadFrame={split&&!pending.pair?pending.guide?.frame:undefined}
     applyFrame={split&&!pending.pair?frame=>{
-      const guide=fitCrease(frame,(pending.guide??centered(vertical)).ends,vertical);
+      const guide=fitCrease(frame,(pending.guide??centered(vertical)).ends,vertical,pending.guide?.frame);
       verify({...pending,guide,suggestion:fitCrease(frame,pending.automatic?pending.suggestion?.ends:undefined,vertical),automatic:false});
       setNotice('Adjust the crease, then split the pages.');
       check(null);
@@ -917,7 +923,7 @@ export default function Scanner({
         </View>}
         {pending&&split&&<Text style={[s.light,{paddingHorizontal:10}]} accessibilityLiveRegion="polite">
           {busy?'Checking the fold…':pending.pair?'Tap either page to adjust its crop.':
-            notice||((pending.automatic?'Fold found. ':'')+'Drag the line or either end to the crease.')}
+            notice||((pending.automatic?'Fold found. ':'')+'Drag either end to tilt or resize. Drag the center to move the line.')}
         </Text>}
         {pending&&hint&&!split&&<View style={[s.line,{paddingHorizontal:10}]}>
           <Text style={[s.light,{flex:1,fontSize:14}]} accessibilityLiveRegion="polite">
@@ -988,9 +994,10 @@ export default function Scanner({
       </View>
     );
   }
+  const startButton=<Button text={draft?"Start a new scan":"Start scan"} outline={!!draft} press={() => draft?setDiscard('start'):reset('lens')} />;
   return (
     <>
-    <KeyboardAvoidingView keyboardVerticalOffset={keyboardOffset} style={[{ flex: 1 },(crop!==null||preview!==null)&&{display:'none'}]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={[{ flex: 1 },(crop!==null||preview!==null)&&{display:'none'}]}>
       {strip}
       {stage !== 'saved' && (
         <Pressable onPress={back} accessibilityRole="button" accessibilityLabel="Back"
@@ -999,7 +1006,9 @@ export default function Scanner({
           <Text style={s.text}>Back</Text>
         </Pressable>
         )}
-      <FormScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={s.wrap}>
+      <FormScrollView ref={scroll} keyboardShouldPersistTaps="handled"
+        onLayout={fixedStart?e=>setFormatHeight(e.nativeEvent.layout.height):undefined}
+        contentContainerStyle={[s.wrap,fixedStart&&{paddingVertical:compact?4:8,gap:compact?6:10}]}>
         {stage==='choose'&&choosingType?<>
 
           <HintTarget screen="scan"><Text style={s.title}>What would you like to keep?</Text></HintTarget>
@@ -1019,8 +1028,8 @@ export default function Scanner({
         </>:stage === 'choose' ? (
           <>
             <View>
-              <Text style={s.title}>Choose a format</Text>
-              <Text style={s.sub}>{progressText?progressText+' · Choose the next card’s format.':'What are you scanning?'}</Text>
+              <Text style={[s.title,compact&&{fontSize:29}]}>Choose a format</Text>
+              {(!compact||!!progressText)&&<Text style={[s.sub,compact&&{fontSize:19}]}>{progressText?progressText+' · Choose the next card’s format.':'What are you scanning?'}</Text>}
             </View>
             {!!progressText&&!draft&&<View style={s.line}>
               <Button text="Finish batch" outline press={()=>queued?showDetails(0):abandon()}/>
@@ -1032,14 +1041,14 @@ export default function Scanner({
                 setFormat(draft.format);setBatch(reviewBatch.current);setLater(reviewLater.current);go('review');
               }}/>
             </View>}
-            <View style={s.grid}>
+            <View style={[s.grid,compact&&{gap:6}]}>
               {(Object.keys(formats) as Format[]).filter(f=>f!=='artwork').map((f) => (
                 <Pressable
                   key={f}
                   onPress={() => setFormat(f)}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: f === format }} aria-checked={f===format}
-                  style={[s.tile, { minHeight: fit + 36 }, f === 'invitation'&&s.invitation, f === format && tinted()]}
+                  style={[s.tile, fixedStart?{paddingVertical:compact?4:7,gap:compact?2:5}:{ minHeight: fit + 36 }, f === 'invitation'&&s.invitation, f === format && tinted()]}
                 >
                   <FormatExample format={f} size={fit}/>
                   <Text style={[s.text,{flexShrink:1}]}>{formats[f]}</Text>
@@ -1050,7 +1059,7 @@ export default function Scanner({
               ))}
             </View>
             {format==='invitation'&&<Text style={s.small}>The back is optional. Add one photo for each insert side during review.</Text>}
-            {!queued?<><View style={s.batch}>
+            {!queued?<><View style={[s.batch,fixedStart&&{paddingVertical:compact?5:8,borderBottomWidth:0}]}>
               <View style={{ flex: 1 }}>
                 <Text style={s.text}>Batch mode</Text>
                 <Text style={s.small}>Choose a format for each card.</Text>
@@ -1062,14 +1071,14 @@ export default function Scanner({
                 trackColor={{ true: accent() }}
               />
             </View>
-            {batch&&<View style={[s.batch,{borderTopWidth:0,paddingTop:0}]}>
+            {batch&&<View style={[s.batch,{borderTopWidth:0,paddingTop:0},fixedStart&&{paddingBottom:5,borderBottomWidth:0}]}>
               <View style={{flex:1,paddingRight:6}}>
                 <Text style={s.text}>Add details at the end</Text>
                 <Text style={s.small}>Review the scans now. Organize each card before saving the batch.</Text>
               </View>
               <Switch accessibilityLabel="Add details at the end" value={later} onValueChange={setLater} trackColor={{true:accent()}}/>
             </View>}</>:<Text style={[s.small,{textAlign:'center'}]}>Batch mode · Add details at the end. Queued cards are unsaved until you save the batch.</Text>}
-            <Button text={draft?"Start a new scan":"Start scan"} outline={!!draft} press={() => draft?setDiscard('start'):reset('lens')} />
+            {!fixedStart&&startButton}
           </>
         ) : stage==='details' ? (
           <View key={current.id} style={{gap:10}}>
@@ -1211,8 +1220,8 @@ export default function Scanner({
             <View style={s.done}>
               <Ionicons name="checkmark-circle-outline" color={accent()} size={54} />
               <Text style={s.title}>{book.cloud?'Added to your collection':'Saved for this session'}</Text>
-              <Text style={s.sub}>{saved?.images.length} {saved?.images.length===1?"photo":"photos"} · {book.cloud?'Cloud storage':'No cloud upload'}</Text>
               {saved && <>
+                <Text style={s.sub}>{saved.images.length} {saved.images.length===1?'photo':'photos'}{!book.cloud?' · No cloud upload':''}</Text>
                 <Pressable accessibilityRole="button" accessibilityLabel={'Open ' + saved.title}
                   onPress={()=>route('viewer',saved)} style={{alignItems:'center'}}>
                   <CardPhoto photo={saved.images[0]} width={width*.79} height={height*.28}/>
@@ -1227,7 +1236,7 @@ export default function Scanner({
                   </Pressable>
                 </View>
               </>}
-              <Text style={s.small}>{book.cloud?'Saved scans appear in your collection automatically.':'This preview clears on reload.'}</Text>
+              {!book.cloud&&<Text style={s.small}>This preview clears on reload.</Text>}
             </View>
             <Button text="Add another" outline press={() => {
               changeId(randomUUID());finished.current=[];snapshot.current=undefined;leaving.current=false;
@@ -1237,6 +1246,7 @@ export default function Scanner({
           </>
         )}
       </FormScrollView>
+      {fixedStart&&<View style={s.saveRow}>{startButton}</View>}
       {stage==='details'&&<View style={s.saveRow}>
         <Button text={position?'Previous':'Back to scans'} outline press={back}/>
         <Button text={position+1===queued?'Save batch':'Next card'} press={advance}/>
@@ -1259,7 +1269,7 @@ export default function Scanner({
           <Button text={busy ? 'Saving…' : existing?'Save changes':defer?'Add to batch':art?'Save artwork':'Save card'} press={save} />
         </View>
       )}
-    </KeyboardAvoidingView>
+    </View>
     {preview!==null&&(stage==='details'?<ReviewPhoto title={current.faceLabels?.[preview]??'Page '+(preview+1)}
       turns={0} photo={current.images[preview]} close={()=>setPreview(null)}/>:
       <ReviewPhoto title={faces[preview].label} turns={faces[preview].turns}

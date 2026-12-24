@@ -7,7 +7,7 @@ import {WebView} from 'react-native-webview';
 
 import {receiveTourMessage,type TourProps} from './tourMessage';
 
-// Android's WebView can focus an input before the IME has resized the page.
+// The WebView can focus an input before the IME has resized the page.
 // Reveal it in its own scroll container without restarting the walkthrough.
 const keyboardScript=`
   (() => {
@@ -36,7 +36,8 @@ export default function TourFrame(props:TourProps) {
   return <EdgeBack style={{flex:1}} enabled={!props.hidden&&(nested||!!props.onRootBack)} back={previous}>
     <WebView ref={ref}
       source={source}
-      injectedJavaScript={Platform.OS==='android'?keyboardScript:undefined}
+      injectedJavaScript={keyboardScript}
+      automaticallyAdjustContentInsets={false}
       style={{flex:1, backgroundColor:'#fcf6ef'}}
       originWhitelist={['*']}
       onShouldStartLoadWithRequest={({url})=>url==='about:blank'}

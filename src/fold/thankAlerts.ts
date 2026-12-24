@@ -6,8 +6,10 @@ const effective=(note:Active,saved=0)=>{
   const later=Math.max(saved,note.laterAt??0);
   return later?Math.max(note.minimum??0,later):undefined;
 };
-export function reconcileThanks(current:ThankAlert[],known:Set<string>,active:Active[]){
-  const wanted=new Map(active.map(a=>[a.id,a]));
+export function reconcileThanks(current:ThankAlert[],known:Set<string>,active:Active[],retired?:ReadonlySet<string>){
+  // The catalog can confirm a deletion before the card leaves the UI, or
+  // after reopening with a failed reminder write. Never revive that schedule.
+  const wanted=new Map(active.filter(a=>!retired?.has(a.id)).map(a=>[a.id,a]));
   const next:ThankAlert[]=[];
   for(const item of current){
     const note=wanted.get(item.id);
@@ -21,7 +23,7 @@ export function reconcileThanks(current:ThankAlert[],known:Set<string>,active:Ac
         next.push({id:item.id,reminderDate:note.date,later:{at:nextAt,stamp:'sent'}});
       }else next.push(sameDay?item:{id:item.id,reminderDate:note.date});
       wanted.delete(item.id);
-    }else if(!known.has(item.id))next.push(item);
+    }else if(!known.has(item.id)&&!retired?.has(item.id))next.push(item);
   }
   for(const note of wanted.values()){
     const {id,date}=note;

@@ -166,3 +166,55 @@ test('full spreads turn once only when the perpendicular crease is detected',()=
     assert.equal(detectSpread(sideways,0,top,false),undefined);
   }
 });
+
+import {centered,fromPages,moveCrease,sourcePages,splitCorners} from '../src/fold/cropGeometry.ts';
+
+test('both crease handles move independently in two axes and survive retry and outer crop',()=>{
+  for(const top of [true,false]){
+    const initial=centered(top);
+    const a=moveCrease(initial,top,0,42,30,width,height);
+    const b=moveCrease(a,top,1,-42,-30,width,height);
+    assert.deepEqual(initial,centered(top));
+    assert.deepEqual(a.ends[1],initial.ends[1]);
+    assert.deepEqual(b.ends[0],a.ends[0]);
+    assert.deepEqual(b.ends,top?[{x:.1,y:.6},{x:.9,y:.4}]:[{x:.6,y:.1},{x:.4,y:.9}]);
+    assert.deepEqual(b.frame,initial.frame);
+    const loaded=JSON.parse(JSON.stringify(b));
+    assert.deepEqual(fromPages(splitCorners(loaded,top),top),b);
+    const inset=frame.map(p=>({x:.03+.94*p.x,y:.03+.94*p.y}));
+    assert.deepEqual(fitCrease(inset,b.ends,top,b.frame).ends,b.ends);
+    const c=moveCrease(b,top,2,70,-20,width,height);
+    for(const axis of ['x','y'])close(c.ends[0][axis]-b.ends[0][axis],c.ends[1][axis]-b.ends[1][axis]);
+    assert.notDeepEqual(c.ends,b.ends);
+    const beyond=moveCrease(c,top,0,-width,-height,width,height);
+    assert.deepEqual(beyond.ends[1],c.ends[1]);
+    assert.ok(splitCorners(beyond,top).every(engine.valid));
+    const crossed=moveCrease(initial,top,0,top?width:0,top?0:height,width,height);
+    assert.ok(splitCorners(crossed,top).every(engine.valid));
+    assert.ok(crossed.ends[0][top?'x':'y']>.9);
+    const near=moveCrease(initial,top,0,top?0:-.47*width,top?-.47*height:0,width,height);
+    close(near.ends[0][top?'y':'x'],.03);
+  }
+});
+
+test('both rectified pages land on the two exact tilted seam endpoints after each rotation',()=>{
+  // The channels encode source coordinates. Sample all four exported corners
+  // after rotating back to the preview so this checks actual pixels, not labels.
+  const w=201,h=151,data=new Uint8ClampedArray(w*h*4);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)data.set([x,y,0,255],4*(y*w+x));
+  for(const top of [false,true])for(const turns of [0,1,2,3]){
+    const guide={frame:original,ends:top?[{x:.15,y:.56},{x:.77,y:.42}]:[{x:.38,y:.19},{x:.57,y:.71}]};
+    const pages=sourcePages(guide,top,turns);
+    const expected=splitCorners(guide,top);
+    pages.forEach((quad,i)=>{
+      const raw=engine.rectify(data,w,h,quad);
+      const page=orient(raw.data,raw.width,raw.height,turns);
+      frame.forEach((p,j)=>{
+        const offset=4*(p.y*(page.height-1)*page.width+p.x*(page.width-1));
+        const [source]=rotateOutline([expected[i][j]],4-turns);
+        assert.ok(Math.abs(page.data[offset]-source.x*(w-1))<1.01);
+        assert.ok(Math.abs(page.data[offset+1]-source.y*(h-1))<1.01);
+      });
+    });
+  }
+});
