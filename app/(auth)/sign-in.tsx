@@ -3,7 +3,7 @@ import {activateWithDemoScan,holdDemoScan,readEditableScan,readDemoScan,subscrib
 import {withPromotion} from '../../src/fold/promotions';
 import {signInMessage} from '../../src/lib/userErrors';
 import {EdgeBack} from '../../src/fold/EdgeBack';
-import {activateWithAlbumChoice,albumReturnUrl,type FinalStep} from '../../src/fold/tourMessage';
+import {activateWithAlbumChoice,albumReturnUrl,openSampleAlbums,closeSampleAlbums,type FinalStep} from '../../src/fold/tourMessage';
 import Onboarding from '../../src/fold/Onboarding';
 import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, ActivityIndicator, Platform, Image } from 'react-native';
@@ -85,7 +85,8 @@ export default function SignInScreen() {
 
 function AccountScreen({final,previous}:{final?:FinalStep;previous?:()=>void}) {
   const scan=React.useSyncExternalStore(subscribeDemoScan,readDemoScan,()=>undefined);
-  React.useEffect(()=>()=>holdDemoScan(),[]);
+  const [albumChoice]=useState(()=>({enabled:final?.childAlbums}));
+  React.useEffect(()=>()=>{closeSampleAlbums(albumChoice);holdDemoScan();},[albumChoice]);
   const create=!!final||!!scan;
   const router = useRouter();
   const clerk = useClerk();
@@ -114,6 +115,7 @@ function AccountScreen({final,previous}:{final?:FinalStep;previous?:()=>void}) {
     setMode('register');
     setShowEmailInput(false);
     setPassword('');setCode('');setVerifying(false);setUsePassword(false);setError(null);
+    openSampleAlbums(albumChoice);
     router.push('/demo');
   };
   const returnWithDraft=async()=>{
@@ -148,8 +150,8 @@ function AccountScreen({final,previous}:{final?:FinalStep;previous?:()=>void}) {
   };
 
   const activate=useCallback((session:string,start:()=>Promise<unknown>)=>
-    activateWithAlbumChoice(session,final?.childAlbums,
-      ()=>withPromotion(session,final?.promo,()=>activateWithDemoScan(session,start)),final?.albums),[final]);
+    activateWithAlbumChoice(session,mode==='login'?undefined:albumChoice.enabled,
+      ()=>withPromotion(session,final?.promo,()=>activateWithDemoScan(session,start)),final?.albums),[final,albumChoice,mode]);
 
   const handleAppleSignIn = useCallback(async () => {
     setIsLoading(true);
@@ -174,8 +176,8 @@ function AccountScreen({final,previous}:{final?:FinalStep;previous?:()=>void}) {
       if (Platform.OS === 'web') {
         if(scan)return setError('Use email to save your scan. A Google redirect would clear the photos in this browser.');
         let redirectUrlComplete=window.location.origin;
-        if(final?.childAlbums!==undefined){
-          try{redirectUrlComplete=albumReturnUrl(window.location.origin,window.sessionStorage,final.childAlbums,final.albums);}
+        if(mode!=='login'&&albumChoice.enabled!==undefined){
+          try{redirectUrlComplete=albumReturnUrl(window.location.origin,window.sessionStorage,albumChoice.enabled,final?.albums);}
           catch{return setError('To keep your album preference, please sign in with email.');}
         }
         await signIn?.authenticateWithRedirect({strategy:'oauth_google',redirectUrl:getRedirectUrl(),redirectUrlComplete});
@@ -194,7 +196,7 @@ function AccountScreen({final,previous}:{final?:FinalStep;previous?:()=>void}) {
     } finally {
       setIsLoading(false);
     }
-  }, [startSSOFlow, signIn,final,activate,scan]);
+  }, [startSSOFlow, signIn,final,activate,scan,albumChoice,mode]);
 
   async function handleEmailSignIn() {
     if (!showEmailInput) { setShowEmailInput(true); return; }
@@ -237,13 +239,14 @@ function AccountScreen({final,previous}:{final?:FinalStep;previous?:()=>void}) {
     } finally { setIsLoading(false); }
   }
 
+  const android=Platform.OS==='android';
   return (
     <EdgeBack style={{flex:1}} enabled={!!previous||!!scan||showEmailInput||isLoading} back={back}>
     <SafeAreaView style={styles.container}>
-      {previous&&!scan&&<Pressable accessibilityRole="button" disabled={isLoading}
+      {previous&&(!scan||android)&&<Pressable accessibilityRole="button" accessibilityLabel="Back" disabled={isLoading}
         onPress={back} style={{alignSelf:'flex-start',flexDirection:'row',alignItems:'center',paddingHorizontal:16,minHeight:44}}>
         <Ionicons name="chevron-back" size={22} color={styles.footerLink.color}/>
-        <Text style={styles.footerLink}>Back</Text>
+        <Text style={[styles.footerLink,{flexShrink:1}]}>Back</Text>
       </Pressable>}
       {final&&<View accessible accessibilityRole="progressbar" accessibilityLabel="Onboarding"
         accessibilityValue={{min:1,max:final.count,now:final.count,text:`Step ${final.count} of ${final.count}`}}

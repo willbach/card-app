@@ -5,7 +5,8 @@ import {takeAlbumChoice} from './tourMessage';
 import {usePortraitCatalog} from './PersonPhotos';
 import {statusFor,type ThankRecord} from './senders';
 import React,{createContext,useContext,useEffect,useState,useSyncExternalStore} from 'react';
-import {AppState,Pressable,StyleSheet,Text,View} from 'react-native';
+import {AppState,Platform,Pressable,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
+import {Ionicons} from '@expo/vector-icons';
 import {randomUUID} from 'expo-crypto';
 import {DraftBook,catalogId,type Entry} from './draftBook';
 import {draftTransport} from './draftApi';
@@ -130,10 +131,7 @@ export function CloudLibrary({session,setCards,thankEdits}:{session?:string;setC
           created=true;
         }
       });
-      if(choice!==undefined&&choice!==albums.childAlbums){
-        albums.setChildAlbums(choice);
-        return;
-      }
+      if(choice&&albums.enableChildProfilesIfUnset())return;
       if(created)return;
     }
     const libraryChanged=savedRevision.current!==albums.revision;
@@ -152,6 +150,69 @@ export function CloudLibrary({session,setCards,thankEdits}:{session?:string;setC
 }
 
 type ShelfProps={resume:(id:string,album?:string)=>void;guest?:boolean};
+type DraftRow={id:string;title:string;updatedAt:number;entry?:Entry};
+function CompactDrafts({rows,guest=false,busy=false,open,discard}:{
+  rows:DraftRow[];guest?:boolean;busy?:boolean;open:(id:string)=>void;discard:(id:string)=>void;
+}){
+  const [expanded,setExpanded]=useState(false);
+  const [confirm,ask]=useState('');
+  const {width,fontScale}=useWindowDimensions();
+  const stack=width/fontScale<305;
+  // Only fold away drafts that are safely saved. In particular a retry,
+  // an in-flight save or a local-only scan must never disappear into a count.
+  const visible=rows.filter(({entry},i)=>i===0||(entry&&entry.status!=='saved'));
+  const collapsible=visible.length<rows.length;
+  return <View style={s.compact}>
+    {rows.length>1&&<Pressable disabled={!collapsible} accessibilityRole={collapsible?'button':'header'}
+      accessibilityState={collapsible?{expanded}:undefined} style={[s.row,s.count]}
+      onPress={()=>{ask('');setExpanded(!expanded);}}>
+      <Text style={[s.action,{flex:1}]}>{rows.length} drafts{guest?' on this device':''}</Text>
+      {collapsible&&<View style={s.more}>
+        <Text style={[s.small,{color:accent()}]}>{expanded?'Show less':'Show all'}</Text>
+        <Ionicons name={expanded?'chevron-up':'chevron-down'} size={16} color={accent()}/>
+      </View>}
+    </Pressable>}
+    {(expanded?rows:visible).map(({id,title,updatedAt,entry},i)=>{
+      const confirming=confirm===id;
+      const retry=entry?.status==='loadError';
+      const action=retry?'Retry':'Resume';
+      const date=new Date(updatedAt);
+      const stamp=date.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})+
+        ' · '+date.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+      const label=rows.length===1?(guest?'Draft on this device':'Draft')+' · '+title:title;
+      return <View key={id} style={[s.draft,i>0&&s.divider]}>
+        <View style={stack?{gap:4}:s.line}>
+          <View style={stack?undefined:{flex:1}}>
+            <Text style={s.action} numberOfLines={confirming?undefined:2} accessibilityLabel={label}>{label}</Text>
+            {!!entry?.summary.subtitle&&<Text style={s.small}>{entry.summary.subtitle}</Text>}
+            <Text style={s.small}>{stamp}</Text>
+          </View>
+          {!entry?.removing&&entry?.status!=='loading'&&!confirming&&<View style={s.buttons}>
+            <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel={action+' draft, '+title}
+              style={[s.resume,filled()]} onPress={()=>open(id)}>
+              <Text style={[s.action,{color:'white'}]}>{action}</Text>
+            </Pressable>
+            <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel={'Discard draft, '+title}
+              style={s.trash} onPress={()=>ask(id)}>
+              <Ionicons name="trash-outline" size={19} color="#953744"/>
+            </Pressable>
+          </View>}
+        </View>
+        {retry?<Text accessibilityRole="alert" style={s.small}>We couldn’t open this scan.</Text>
+          :entry&&entry.status!=='saved'&&<Status entry={entry}/>}
+        {confirming&&<View>
+          <Text style={s.small}>{guest?'Permanently discard these photos and details?':'Discard these unfinished scans and details? Saved cards stay in your collection.'}</Text>
+          <View style={[s.row,{flexWrap:'wrap'}]}>
+            <Pressable disabled={busy} accessibilityRole="button" style={s.link} onPress={()=>ask('')}><Text style={s.action}>Keep draft</Text></Pressable>
+            <Pressable disabled={busy||entry?.removing||entry?.status==='loading'} accessibilityRole="button" style={s.link} onPress={()=>{ask('');discard(id);}}>
+              <Text style={[s.action,{color:'#953744'}]}>Discard draft</Text>
+            </Pressable>
+          </View>
+        </View>}
+      </View>;
+    })}
+  </View>;
+}
 function SampleDraftShelf({resume}:ShelfProps){
   const book=useBook();
   const albums=useAlbums();
@@ -184,6 +245,10 @@ function SampleDraftShelf({resume}:ShelfProps){
     finally{setBusy(false);}
   }
   if(!rows.length&&!error)return null;
+  if(Platform.OS==='android')return <View>
+    {!!error&&<Text accessibilityRole="alert" style={s.small}>{error}</Text>}
+    {!!rows.length&&<CompactDrafts rows={rows} guest busy={busy} open={id=>void act(id)} discard={id=>void act(id,true)}/>}
+  </View>;
   return <View style={{gap:8}}>
     <Text style={s.title}>Drafts on this device</Text>
     {!!error&&<Text accessibilityRole="alert" style={s.small}>{error}</Text>}
@@ -250,8 +315,10 @@ function AccountDraftShelf({resume}:ShelfProps){
         <Text style={[s.action,{color:'white'}]}>Retry collection</Text>
       </Pressable>
     </View>:book.listing?<Text style={s.small}>Loading your collection…</Text>:null}
-    {!!drafts.length&&<Text style={s.title}>Unfinished scans</Text>}
-    {drafts.map(render)}
+    {!!drafts.length&&(Platform.OS==='android'
+      ?<CompactDrafts rows={drafts.map(entry=>({id:entry.id,title:entry.summary.title,updatedAt:entry.updatedAt,entry}))}
+        open={id=>void open(id)} discard={id=>void book.discard(id)}/>
+      :<><Text style={s.title}>Unfinished scans</Text>{drafts.map(render)}</>)}
     {backups.map(e=><View key={e.id} style={s.item}>
       {e.status==='loadError'?<Pressable accessibilityRole="button" style={s.link} onPress={()=>void book.list()}>
         <Text style={s.action}>Couldn’t load {e.summary.title} · Retry</Text>
@@ -260,6 +327,15 @@ function AccountDraftShelf({resume}:ShelfProps){
   </View>;
 }
 const s=StyleSheet.create({
+  compact:{backgroundColor:'#F5E9DF',borderRadius:15},
+  count:{paddingHorizontal:13,minHeight:44},
+  more:{flexDirection:'row',alignItems:'center',gap:4},
+  draft:{paddingLeft:13,paddingRight:4,paddingVertical:7},
+  divider:{borderTopColor:'#dbcbbc',borderTopWidth:StyleSheet.hairlineWidth},
+  line:{flexDirection:'row',alignItems:'center',gap:6},
+  buttons:{flexDirection:'row',alignItems:'center',justifyContent:'flex-end'},
+  resume:{paddingHorizontal:12,minHeight:44,justifyContent:'center',borderRadius:22},
+  trash:{minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center'},
   row:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10},
   title:{fontFamily:fonts.serif,fontSize:27,color:colors.ink},
   action:{fontFamily:fonts.sans,fontSize:15,color:colors.ink},

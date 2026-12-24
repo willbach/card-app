@@ -1,4 +1,6 @@
 import React from 'react';
+import {Platform} from 'react-native';
+import {createAuthRoots} from '../src/lib/androidAuthRoots';
 import { Stack } from 'expo-router';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -19,7 +21,25 @@ export const unstable_settings = {
   initialRouteName: 'index',
 };
 
+const roots=createAuthRoots();
+
+function AndroidAccountRoot(){
+  const [id]=React.useState(()=>Symbol());
+  const subscribe=React.useCallback((update:()=>void)=>roots.subscribe(id,update),[id]);
+  const active=React.useSyncExternalStore(subscribe,()=>roots.active(id));
+  React.useLayoutEffect(()=>{if(active)roots.mounted(id);},[id,active]);
+  React.useEffect(()=>{
+    if(active)return ()=>roots.released(id);
+  },[id,active]);
+  return active?<AccountRoot/>:null;
+}
+
 export default function RootLayout() {
+  if(Platform.OS==='android'&&CLERK_PUBLISHABLE_KEY)return <AndroidAccountRoot/>;
+  return <AccountRoot/>;
+}
+
+function AccountRoot(){
   if (!CLERK_PUBLISHABLE_KEY) {
     // In development without Clerk key, render without auth
     return (

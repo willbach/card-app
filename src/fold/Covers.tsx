@@ -1,3 +1,4 @@
+import type {SampleAlbums} from './tourMessage';
 import {artworkAlbums,fullDate} from './artwork';
 import type {Card} from './shared';
 import {confirmBack} from './confirmBack';
@@ -48,6 +49,7 @@ const Covers=createContext<{
   restore:(albums:AlbumBackup,sections?:[string,string][],catalog?:boolean,childAlbums?:boolean,birthdays?:[string,string][])=>void;
   childAlbums:boolean;
   setChildAlbums:(enabled:boolean)=>void;
+  enableChildProfilesIfUnset:()=>boolean;
   revision:number;
   childrenFor:(id:string)=>string[];
   includesMe:(id:string)=>boolean;
@@ -65,7 +67,7 @@ const Covers=createContext<{
 
 export const useAlbums=()=>useContext(Covers)!;
 
-export function CoverProvider({children,add,renamed}:{children:React.ReactNode;add:(name:string)=>void;renamed:(id:string,name:string)=>void}) {
+export function CoverProvider({children,add,renamed,demoChoice}:{demoChoice?:SampleAlbums;children:React.ReactNode;add:(name:string)=>void;renamed:(id:string,name:string)=>void}) {
   const [records,set]=useState(new Map<string,Album>());
   const [revision,edited]=React.useReducer((n:number)=>n+1,0);
   const localChanges=React.useRef(new Set<string>()).current;
@@ -89,14 +91,22 @@ export function CoverProvider({children,add,renamed}:{children:React.ReactNode;a
   // null means All albums, an empty array means My albums.
   const [filter,filterBy]=useState<Filter>(null);
   // Keep the controls available for older catalogs with child sections.
-  const [choice,setChoice]=useState<boolean>();
+  const [choice,setChoice]=useState(demoChoice?.enabled);
   const changedChoice=React.useRef(false);
   const childAlbums=choice??(names.size>0);
   const setChildAlbums=(enabled:boolean)=>{
+    if(demoChoice)demoChoice.enabled=enabled;
     changedChoice.current=true;
     if(!enabled)filterBy(null);
     setChoice(enabled);
     edited();
+  };
+  // Onboarding is a default only. Never undo a stored opt-out or a
+  // switch change made while the account catalog was loading.
+  const enableChildProfilesIfUnset=()=>{
+    if(choice!==undefined||changedChoice.current||childAlbums)return false;
+    setChildAlbums(true);
+    return true;
   };
   const title=(id:string)=>records.get(id)?.title??id;
   const childrenFor=(id:string)=>records.get(id)?.children??[];
@@ -180,7 +190,7 @@ export function CoverProvider({children,add,renamed}:{children:React.ReactNode;a
       return next;
     });
   };
-  return <Covers.Provider value={{records,revision,backup,fileArtwork,restore,childAlbums,setChildAlbums,title,label,childrenFor,includesMe,filter,filterBy,save,
+  return <Covers.Provider value={{records,revision,backup,fileArtwork,restore,childAlbums,setChildAlbums,enableChildProfilesIfUnset,title,label,childrenFor,includesMe,filter,filterBy,save,
     children:[...names.keys()],childName,birthdays,saveChild,removeChild}}>{children}</Covers.Provider>;
 }
 

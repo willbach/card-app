@@ -26,6 +26,17 @@ function validAlbums(value:unknown):value is string[]{
   return Array.isArray(value)&&value.length<=allowedAlbums.size&&value.every(n=>allowedAlbums.has(n));
 }
 
+// A signed-out demo is a separate navigation screen. Keep just the
+// onboarding default and any explicit switch change with its account form,
+// never in URL parameters or persistent device preferences.
+export type SampleAlbums={enabled?:boolean};
+let sample:SampleAlbums|undefined;
+export function openSampleAlbums(choice:SampleAlbums){sample=choice;}
+export function sampleAlbums(){return sample;}
+export function closeSampleAlbums(choice:SampleAlbums){
+  if(sample===choice)sample=undefined;
+}
+
 // A normal sign-in has no survey choice. Only apply a choice to its own session.
 let pending:{session:string;enabled:boolean;albums?:string[]}|undefined;
 export async function activateWithAlbumChoice(session:string,enabled:boolean|undefined,activate:()=>Promise<unknown>,albums?:string[]){

@@ -13,7 +13,7 @@ import {hintHistory,spotlight} from './hintState';
 const tips={
   demoAdd:'Tap + to scan a card or artwork.',
   home:'Save your first memory',
-  scan:'Choose Greeting card to capture the cover and inside pages, or Artwork to save a drawing or painting.',
+  scan:'Choose Greeting card to save a card or postcard, or Artwork to save a drawing or painting.',
   cards:'Search by name, title or album. Use the filters to see just cards, artwork or favorites.',
   albums:'Start a card or artwork album here. You can choose a cover and add memories later.',
   people:'Tap a name to see your cards together. Pin someone to keep them at the top.',

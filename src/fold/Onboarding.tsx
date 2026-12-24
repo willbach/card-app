@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {ActivityIndicator,StyleSheet,View} from 'react-native';
+import {ActivityIndicator,Platform,StyleSheet,View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import type {FinalStep} from './tourMessage';
 import TourFrame from './TourFrame';
@@ -20,6 +20,12 @@ export default function Onboarding({account}:{account:(final:FinalStep|undefined
   const [reading,setReading]=useState<'artwork'|'card'|null>(null);
   const [form,setForm]=useState<{final?:FinalStep}|null>(null);
   const [stage,setStage]=useState<Stage>('loading');
+  function reopenWelcome(){
+    // There is no previous page on a cold sign-in. Reuse any existing
+    // assignment without enrolling the visitor in another experiment.
+    setStage('loading');
+    void tracking.assignment().then(variant=>setStage(variant??'A'));
+  }
   useEffect(()=>{
     let active=true;
     tracking.start().then(value=>{if(active)setStage(value);})
@@ -41,7 +47,7 @@ export default function Onboarding({account}:{account:(final:FinalStep|undefined
     if(step)void tracking.finish();
     void tracking.sync(true);
   }
-  if(stage==='returning')return <>{account(undefined)}</>;
+  if(stage==='returning')return <>{account(undefined,Platform.OS==='android'?reopenWelcome:undefined)}</>;
   // display:none can detach the iOS WebView and restart the tour on return.
   const covered=!!reading||!!form;
   return <View style={s.page}>

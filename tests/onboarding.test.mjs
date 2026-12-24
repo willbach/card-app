@@ -133,3 +133,36 @@ test('sample hints can read the original tour after the account step without enr
     assert.deepEqual(events,[]);
   }
 });
+
+test('sample child-profile choice stays with its account form and follows signup once',async()=>{
+  const {openSampleAlbums,sampleAlbums,closeSampleAlbums,activateWithAlbumChoice,takeAlbumChoice}=await import('../src/fold/tourMessage.ts');
+  for(const manualOff of [false,true]){
+    const choice={enabled:true};
+    openSampleAlbums(choice);
+    assert.equal(sampleAlbums()?.enabled,true);
+    if(manualOff)sampleAlbums().enabled=false;
+    openSampleAlbums(choice);
+    assert.equal(sampleAlbums()?.enabled,!manualOff);
+    await activateWithAlbumChoice('signup',choice.enabled,async()=>closeSampleAlbums(choice),['First drawings']);
+    assert.equal(sampleAlbums(),undefined);
+    assert.equal(takeAlbumChoice('unrelated'),undefined);
+    const starter=[];
+    assert.equal(takeAlbumChoice('signup',names=>starter.push(...names)),!manualOff);
+    assert.deepEqual(starter,['First drawings']);
+    assert.equal(takeAlbumChoice('signup'),undefined);
+  }
+});
+
+test('a later guest or skipped tour never inherits a child profile answer',async()=>{
+  const {openSampleAlbums,sampleAlbums,closeSampleAlbums,activateWithAlbumChoice,takeAlbumChoice}=await import('../src/fold/tourMessage.ts');
+  const first={enabled:true},skipped={};
+  openSampleAlbums(first);
+  openSampleAlbums(skipped);
+  closeSampleAlbums(first);
+  assert.equal(sampleAlbums(),skipped);
+  assert.equal(sampleAlbums()?.enabled,undefined);
+  closeSampleAlbums(skipped);
+  assert.equal(sampleAlbums(),undefined);
+  await activateWithAlbumChoice('ordinary',skipped.enabled,async()=>{});
+  assert.equal(takeAlbumChoice('ordinary'),undefined);
+});

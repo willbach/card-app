@@ -3,13 +3,14 @@ import {openedMemory} from './releasePrompts';
 import {HintTarget,HintLayer} from './Hints';
 import {collectionTip} from './hintState';
 import {holdDemoScan} from './demoScan';
+import {sampleAlbums} from './tourMessage';
 import {byline,refreshArtists} from './artwork';
 import {EdgeBack} from './EdgeBack';
 import {CardPhoto,fittedPhoto} from './CardPhoto';
 import {DraftProvider,DraftShelf,CloudLibrary} from './Drafts';
 import {accent as color, useAccountPreferences} from './preferences';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image, type ImageSource } from 'expo-image';
 import { useFonts } from 'expo-font';
@@ -189,6 +190,7 @@ export default function FoldKeep({ start = "home",scope, session, sample }: { st
 function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:string;session?:string;start?:string;demoTab?:string;exit?:(scan:boolean)=>void}) {
   const admin=useAdminTools();
   const guest=!!demoTab&&!admin;
+  const [demoChoice]=useState(()=>guest?sampleAlbums():undefined);
   const [replays,setReplays]=useState(0);
   const [preview,setPreview]=useState('');
   useAccountPreferences(!demoTab&&!preview?scope:undefined);
@@ -286,13 +288,14 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
   const showEditor=!!editing&&!showViewer&&!scanCard;
   const showBase=!showViewer&&!editing&&!scanCard;
   const banner=!!exit&&showBase&&name!=='scan';
+  const exitLabel=guest?'Exit demo to create your account':'Exit demo';
   const hintScreen=scanCard?'':collectionTip(showViewer?'viewer':showEditor?'details':name,!!demoTab);
   const active = name==='people'||name==='cards'||name==='albums'?name:'home';
   return <DraftProvider scope={demoTab?'preview':scope}><PersonPhotoProvider demo={!!demoTab}><PlannerProvider scope={scope} session={session} demo={!!demoTab} cards={cards}
       onThankSent={update} openThank={(card,reminderId)=>{
         setPreview('');setViewing(null);closeEditor();
         setScreen({name:'thanksDraft',data:{...card,reminderId}});
-      }} canOpen={!panel&&!editing&&!viewing&&!scanCard&&!preview&&name!=='scan'&&name!=='details'&&name!=='draft'&&name!=='thanksDraft'}><CoverProvider renamed={(id,name)=>setCards(old=>old.map(card=>
+      }} canOpen={!panel&&!editing&&!viewing&&!scanCard&&!preview&&name!=='scan'&&name!=='details'&&name!=='draft'&&name!=='thanksDraft'}><CoverProvider demoChoice={demoChoice} renamed={(id,name)=>setCards(old=>old.map(card=>
         card.format==='artwork'?refreshArtists(card,key=>key===id?name:undefined):!card.sent&&card.recipientChildId===id?{...card,recipient:name}:card))} add={name=>setAlbums(old=>old.includes(name)?old:[...old,name])}>
       <CloudLibrary session={session} setCards={setCards} thankEdits={thankEdits}/>
       <AlbumNames.Provider value={albums}>
@@ -307,13 +310,13 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
       <View style={[s.safe,!!scanBackground&&{backgroundColor:scanBackground}]} pointerEvents={panel?'none':'auto'}
         importantForAccessibility={panel?'no-hide-descendants':'auto'} accessibilityElementsHidden={!!panel}>
       {banner&&<View style={s.banner} onLayout={e=>setBannerHeight(e.nativeEvent.layout.height)}>
-        <Text style={[s.label,{fontSize:12}]}>Sample collection</Text>
+        <Text style={[s.label,s.bannerLabel]}>Sample collection</Text>
         {name==='home'&&<Pressable accessibilityRole="button" onPress={()=>setReplays(n=>n+1)} style={s.bannerAction}>
           <Text style={s.bannerText}>Replay tips</Text>
         </Pressable>}
-        <Pressable accessibilityRole="button" accessibilityLabel={guest?'Exit demo to create your account':'Exit demo'}
-          onPress={()=>exit(false)} style={s.bannerAction}>
-          <Text style={s.bannerText}>Exit demo</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={exitLabel}
+          onPress={()=>exit(false)} style={[s.bannerAction,guest&&Platform.OS==='android'&&s.bannerExit]}>
+          <Text style={s.bannerText}>{Platform.OS==='android'?exitLabel:'Exit demo'}</Text>
         </Pressable>
       </View>}
       <CollectionOffset.Provider value={headerBottom+(banner?bannerHeight:0)}>
@@ -379,9 +382,11 @@ const s=StyleSheet.create({
   panel:{backgroundColor:colors.paper,zIndex:10},
   header:{backgroundColor:colors.paper,width:'100%',maxWidth:480,alignSelf:'center',paddingLeft:14,paddingRight:8,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:'#e7d8ca'},
   home:{flexGrow:1,paddingHorizontal:'5%',paddingVertical:10},
-  banner:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'center',columnGap:12,backgroundColor:'#F3E0D9'},
-  bannerAction:{minHeight:36,justifyContent:'center',paddingHorizontal:4},
-  bannerText:{fontFamily:fonts.sans,fontSize:12,textDecorationLine:'underline',color:colors.ink},
+  banner:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'center',columnGap:Platform.OS==='android'?8:12,paddingHorizontal:Platform.OS==='android'?6:0,backgroundColor:'#F3E0D9'},
+  bannerLabel:Platform.OS==='android'?{fontSize:16,textAlign:'center',maxWidth:'100%',paddingVertical:5}:{fontSize:12},
+  bannerAction:{minHeight:Platform.OS==='android'?40:36,justifyContent:'center',paddingHorizontal:4,maxWidth:'100%'},
+  bannerExit:{width:'100%',paddingVertical:4},
+  bannerText:{fontFamily:fonts.sans,fontSize:Platform.OS==='android'?16:12,textAlign:'center',textDecorationLine:'underline',color:colors.ink},
   row:{flexDirection:'row',alignItems:'center'},
   tool:{width:44,height:44,justifyContent:'center',alignItems:'center'},
   wordmark:{fontFamily:fonts.serif,color:colors.ink,letterSpacing:-1,flex:1,marginLeft:8},
