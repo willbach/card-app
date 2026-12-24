@@ -1,3 +1,4 @@
+import {FormScrollView,KeyboardViewport} from '../components/KeyboardViewport';
 import {useCollectionOffset} from './collectionOffset';
 import {useNotificationPrompt} from './useNotificationPrompt';
 import {useBook} from './Drafts';
@@ -781,8 +782,9 @@ function ReminderDialog({local}:{local?:LocalDelay}){
     else if(notice)snooze(notice.id,row?.stamp??'sent',+value);
   };
   return <Modal transparent animationType="fade" onRequestClose={close}>
+    <KeyboardViewport>
     <EdgeBack back={close} style={s.scrim}><View style={s.dialog}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:10}}>
+      <FormScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:10}}>
         <Text style={s.sub}>{row?.done?'Marked sent':local||notice?.action==='later'?'Remind me later':'Send a card'}</Text>
         <Text style={s.text}>{local?.title??(thank?'Thank you · '+thank.note.name:row?.entry.person.name+' · '+row?.membership.list)}</Text>
         {row?.done?<Button text="Undo sent" press={()=>{change(row.entry,row.membership.list,'');close();}}/>:
@@ -806,9 +808,10 @@ function ReminderDialog({local}:{local?:LocalDelay}){
               <CompactAction text="Custom date & time" press={()=>show(true)}/>
             </View>
           </>}
-      </ScrollView>
+      </FormScrollView>
       <Button text={row?.done?'Done':'Cancel'} press={close}/>
     </View></EdgeBack>
+    </KeyboardViewport>
   </Modal>;
 }
 
@@ -857,7 +860,7 @@ export function Sending({back,cards}:{back:()=>void;cards:Card[]}) {
   useEdgeBack(previous);
   const keyboardOffset=useCollectionOffset();
   return <KeyboardAvoidingView keyboardVerticalOffset={keyboardOffset} style={s.fill} behavior={Platform.OS==='ios'?'padding':undefined}>
-    <ScrollView key={list+'|'+form} contentContainerStyle={s.container} keyboardShouldPersistTaps="handled">
+    <FormScrollView key={list+'|'+form} contentContainerStyle={s.container} keyboardShouldPersistTaps="handled">
       <View style={s.row}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.back} onPress={previous}>
           <Ionicons name="chevron-back" size={24} color={colors.ink}/>
@@ -926,7 +929,7 @@ export function Sending({back,cards}:{back:()=>void;cards:Card[]}) {
       {!!error&&<><Text style={s.error}>{error}</Text><Button text="Retry sync" press={retry}/></>}
       <Text style={s.note}>{connected?(native&&!enabled?'Enable push in Settings. ':'')+'Reminder details sync with your account. Addresses and notes clear on reload.':'Preview only. Lists and reminders clear when you reload. No notifications are sent.'}</Text>
       </>}
-    </ScrollView>
+    </FormScrollView>
   </KeyboardAvoidingView>;
 }
 

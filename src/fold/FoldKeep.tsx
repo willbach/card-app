@@ -1,3 +1,4 @@
+import {useAndroidTyping} from '../components/KeyboardViewport';
 import {CollectionOffset} from './collectionOffset';
 import {openedMemory} from './releasePrompts';
 import {HintTarget,HintLayer} from './Hints';
@@ -28,14 +29,14 @@ import {PersonPhotoProvider} from './PersonPhotos';
 import {CoverProvider} from './Covers';
 import {cardByline,outstanding,thankRecord,type ThankRecord} from './senders';
 
-import {useAdminTools,testRoute} from './AdminTools';
+import {canPreviewCollection,useAdminTools,testRoute} from './AdminTools';
 
 type Route = { name: string; data?: (Card & {reminderId?:string}) | string };
 type Navigate = (name: string, data?: Card | string, gallery?:Card[]) => void;
 
 function Welcome({size,route}:{size:number;route:Navigate}) {
   const accent=color();
-  const admin=useAdminTools();
+  const canDemo=canPreviewCollection(useAdminTools(),Platform.OS);
   return <>
     <View style={[s.row,{height:size*.44,borderRadius:18,overflow:'hidden',backgroundColor:'#A54951'}]}>
       <Image source={images.icon} style={{position:'absolute',right:0,height:'100%',aspectRatio:1}}/>
@@ -59,7 +60,7 @@ function Welcome({size,route}:{size:number;route:Navigate}) {
       <Pressable style={[s.cta,{borderWidth:1,borderColor:accent}]} accessibilityLabel="Browse albums" accessibilityRole="button" onPress={()=>route('albums')}>
         <Ionicons name="albums-outline" size={21} color={accent}/><Text style={[s.label,{fontSize:16,color:accent}]}>Browse albums</Text>
       </Pressable>
-      {admin&&<Pressable style={[s.cta,{minHeight:42}]} accessibilityLabel="View demo collection" accessibilityRole="button" onPress={()=>route('demo')}>
+      {canDemo&&<Pressable style={[s.cta,{minHeight:42}]} accessibilityLabel="View demo collection" accessibilityRole="button" onPress={()=>route('demo')}>
         <Text style={[s.label,{fontSize:14,color:accent}]}>View demo collection</Text><Ionicons name="chevron-forward" size={15} color={accent}/>
       </Pressable>}
     </View>
@@ -189,6 +190,7 @@ export default function FoldKeep({ start = "home",scope, session, sample }: { st
 // Signed-out samples scan locally. Admin previews return to the signed-in scanner.
 function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:string;session?:string;start?:string;demoTab?:string;exit?:(scan:boolean)=>void}) {
   const admin=useAdminTools();
+  const canDemo=canPreviewCollection(admin,Platform.OS);
   const guest=!!demoTab&&!admin;
   const [demoChoice]=useState(()=>guest?sampleAlbums():undefined);
   const [replays,setReplays]=useState(0);
@@ -238,7 +240,7 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
     if(!admin&&testRoute(next))return;
     if(next==='settings'){panelRoute(next);return;}
     if(next!=='home')setToast('');
-    if(next==='demo'){setPreview(name);return;}
+    if(next==='demo'){if(canDemo)setPreview(name);return;}
     if(next==='scan'){
       if(exit&&!guest){exit(true);return;}
       // Both the album action and the central + enter the same scanner.
@@ -287,7 +289,8 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
   const showViewer=!!viewedCard&&!returnViewer;
   const showEditor=!!editing&&!showViewer&&!scanCard;
   const showBase=!showViewer&&!editing&&!scanCard;
-  const banner=!!exit&&showBase&&name!=='scan';
+  const typing=useAndroidTyping();
+  const banner=!typing&&!!exit&&showBase&&name!=='scan';
   const exitLabel=guest?'Exit demo to create your account':'Exit demo';
   const hintScreen=scanCard?'':collectionTip(showViewer?'viewer':showEditor?'details':name,!!demoTab);
   const active = name==='people'||name==='cards'||name==='albums'?name:'home';
@@ -299,7 +302,7 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
         card.format==='artwork'?refreshArtists(card,key=>key===id?name:undefined):!card.sent&&card.recipientChildId===id?{...card,recipient:name}:card))} add={name=>setAlbums(old=>old.includes(name)?old:[...old,name])}>
       <CloudLibrary session={session} setCards={setCards} thankEdits={thankEdits}/>
       <AlbumNames.Provider value={albums}>
-      {admin&&preview?<Collection demoTab={preview} exit={scan=>{setPreview('');if(scan)setScreen({name:'scan'});}}/>:<>
+      {canDemo&&preview?<Collection demoTab={preview} exit={scan=>{setPreview('');if(scan)setScreen({name:'scan'});}}/>:<>
       <HintLayer replays={replays} scope={demoTab?'demo':scope} startScan={()=>route('scan')}
         screen={panel||hintScreen}>
       <SafeAreaView style={[s.safe,!!scanBackground&&!panel&&{backgroundColor:scanBackground}]}>
@@ -340,7 +343,7 @@ function Collection({start="home",scope="preview",session,demoTab,exit}:{scope?:
         {!!toast&&name==='home'&&<View pointerEvents="none" style={{position:'absolute',bottom:86,alignSelf:'center',backgroundColor:'#432F27',borderRadius:24,maxWidth:'92%',paddingHorizontal:20,paddingVertical:12}}>
           <Text accessibilityLiveRegion="polite" style={[s.label,{color:'white',textAlign:'center'}]}>{toast}</Text>
         </View>}
-        {name!=='scan' && <Tabs current={active} route={route} demo={!!demoTab}/>}
+        {!typing&&name!=='scan' && <Tabs current={active} route={route} demo={!!demoTab}/>}
       </EdgeBack>
       </CollectionOffset.Provider>
       {editing && <EdgeBack enabled={!panel&&showEditor} style={[s.container,!showEditor&&{display:'none'}]}>

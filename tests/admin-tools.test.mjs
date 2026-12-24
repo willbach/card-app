@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {adminUntil} from '../src/lib/admin.ts';
-import {testRoute,AdminTools} from '../src/fold/AdminTools.ts';
+import {testRoute,AdminTools,canPreviewCollection} from '../src/fold/AdminTools.ts';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 
@@ -60,4 +60,11 @@ test('network failure or an old request that resolves after cancellation fails c
  assert.equal(await check(),0);
  call.mock.mockImplementation(async()=>{controller.abort();return Response.json(grant);});
  assert.equal(await check(undefined,endpoint,controller.signal),0);
+});
+
+test('signed-in Android collections never offer the sample, even to administrators',()=>{
+  for(const platform of ['android','ios','web']){
+    assert.equal(canPreviewCollection(false,platform),false);
+    assert.equal(canPreviewCollection(true,platform),platform!=='android');
+  }
 });

@@ -1,9 +1,10 @@
+import {FormScrollView,KeyboardViewport} from '../components/KeyboardViewport';
 import {useCollectionOffset} from './collectionOffset';
 import {HintTarget} from './Hints';
 import {byline,ageAt,childMemories} from './artwork';
 import {confirmBack} from './confirmBack';
 import {useEdgeBack} from './EdgeBack';
-import {useAdminTools,testRoute} from './AdminTools';
+import {canPreviewCollection,useAdminTools,testRoute} from './AdminTools';
 import {useAuthContext} from '../context/AuthContext';
 import {store} from './promotions';
 import {tracking} from '../lib/tourTracking';
@@ -21,7 +22,7 @@ import React, { useState } from 'react';
 import { Image, type ImageSource } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  Alert, KeyboardAvoidingView, Modal, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch,
+  Alert, KeyboardAvoidingView, Modal, Linking, Platform, Pressable, StyleSheet, Switch,
   Text, TextInput, View, useWindowDimensions, type ImageSourcePropType,
 } from 'react-native';
 import { Card, images, colors, fonts } from './shared';
@@ -216,7 +217,7 @@ function ChildCollection({id,cards,route,update,children}:React.PropsWithChildre
 const byAlbumTitle=new Intl.Collator(undefined,{sensitivity:'base',numeric:true});
 
 function Albums({ data, cards, route, update }: Props) {
-  const admin=useAdminTools();
+  const canDemo=canPreviewCollection(useAdminTools(),Platform.OS);
   const [creating,show]=useState<boolean|'artwork'|typeof inspiration[number]>(false);
   const [showChildren,choose]=useState(false);
   const {filter,childrenFor,includesMe,label,childName,children,title,childAlbums}=useAlbums();
@@ -304,7 +305,7 @@ function Albums({ data, cards, route, update }: Props) {
           <View style={s.shadow}><Cover name={idea.name} design={idea}/></View>
         </Pressable>)}</View>
     </>}
-    {admin&&!filter?.length&&!cards.some(c=>c.sampleGroup)&&<Pressable onPress={()=>route('demo')} style={[s.button,s.line]} accessibilityRole="button" accessibilityLabel="View demo collection">
+    {canDemo&&!filter?.length&&!cards.some(c=>c.sampleGroup)&&<Pressable onPress={()=>route('demo')} style={[s.button,s.line]} accessibilityRole="button" accessibilityLabel="View demo collection">
       <Text style={[s.text,{color:accent()}]}>View demo collection</Text><Glyph icon="chevron-forward" size={16} color={accent()}/>
     </Pressable>}
   </>;
@@ -333,7 +334,10 @@ function GroupInput({add,cancel}:{add:(name:string)=>void;cancel:()=>void}){
   const clean=value.trim().replace(/\s+/g,' ');
   const submit=()=>{if(clean)add(clean);};
   return <Modal transparent animationType="fade" onRequestClose={cancel} onShow={()=>field.current?.focus()}>
-    <View style={{flex:1,paddingHorizontal:20,paddingTop:'26%',backgroundColor:'#22161066'}}>
+    <KeyboardViewport>
+    <FormScrollView style={{flex:1,backgroundColor:'#22161066'}} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{flexGrow:1,paddingHorizontal:20,paddingTop:Platform.OS==='android'?16:'26%',paddingBottom:16,
+        justifyContent:Platform.OS==='android'?'center':'flex-start'}}>
       <View style={{backgroundColor:'#fffcf8',padding:18,gap:12,borderRadius:18}}>
         <Text style={s.sub}>Add group</Text>
         <TextInput ref={field} defaultValue="" onChangeText={set} maxLength={40} style={[s.text,s.input]}
@@ -349,7 +353,8 @@ function GroupInput({add,cancel}:{add:(name:string)=>void;cancel:()=>void}){
           </Pressable>
         </View>
       </View>
-    </View>
+    </FormScrollView>
+    </KeyboardViewport>
   </Modal>;
 }
 
@@ -910,9 +915,9 @@ export default function Sections(props: Props) {
   const key = props.name + ':' + (props.data?.id ?? props.data ?? '') + ':' + (props.data?.reminderId??'');
   const keyboardOffset=useCollectionOffset();
   return <KeyboardAvoidingView keyboardVerticalOffset={keyboardOffset} style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-    <ScrollView key={key} contentContainerStyle={s.container} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+    <FormScrollView key={key} contentContainerStyle={s.container} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
       <Screen {...props} cards={props.name==='people'?props.cards.filter(c=>c.format!=='artwork'):props.cards} />
-    </ScrollView>
+    </FormScrollView>
   </KeyboardAvoidingView>;
 }
 

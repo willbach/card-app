@@ -1,9 +1,10 @@
+import {FormScrollView} from '../../src/components/KeyboardViewport';
 import {userMessage} from '../../src/lib/userErrors';
 import {RetryMessage} from '../../src/components/LoadError';
 import {useAndroidBack} from '../../src/fold/useAndroidBack';
 import {confirmBack} from '../../src/fold/confirmBack';
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TextInput, Pressable, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TextInput, Pressable, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -149,7 +150,7 @@ export default function CreateCardScreen() {
           <View style={{ width: 24 }} />
         </View>
 
-        <ScrollView
+        <FormScrollView
           style={styles.form}
           contentContainerStyle={styles.formContent}
           showsVerticalScrollIndicator={false}
@@ -207,7 +208,7 @@ export default function CreateCardScreen() {
               <Text style={styles.saveButtonText}>Save Card</Text>
             )}
           </Pressable>
-        </ScrollView>
+        </FormScrollView>
       </PageContainer>
     </SafeAreaView>
   );

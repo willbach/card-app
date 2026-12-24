@@ -1,3 +1,4 @@
+import {FormScrollView,KeyboardViewport} from '../components/KeyboardViewport';
 import type {SampleAlbums} from './tourMessage';
 import {artworkAlbums,fullDate} from './artwork';
 import type {Card} from './shared';
@@ -296,10 +297,11 @@ export function ChildPicker({selected,includeMe,toggle,albums=[],onRecipientCrea
       </Pressable>}
     </View>}
     {(choosing||editing!==null)&&<Modal visible transparent animationType="fade" onRequestClose={previous}>
+      <KeyboardViewport>
       <EdgeBack style={{flex:1}} enabled={!busy} back={previous}>
         <KeyboardAvoidingView style={s.overlay} behavior={Platform.OS==='ios'?'padding':undefined}>
           <View style={s.childForm} accessibilityViewIsModal>
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:12,padding:16}}>
+            <FormScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:12,padding:16}}>
               {choosing?<><Text style={s.title}>Edit child</Text>
                 {filter?.map(id=><Pressable key={id} accessibilityRole="button" accessibilityLabel={'Edit '+childName(id)}
                   onPress={()=>open(id)} style={[s.person,{paddingLeft:6,gap:8}]}>
@@ -336,10 +338,11 @@ export function ChildPicker({selected,includeMe,toggle,albums=[],onRecipientCrea
               {!!editing&&<Pressable accessibilityRole="button" accessibilityLabel="Delete child section" disabled={busy}
                 onPress={()=>confirm(true)} style={s.button}><Text style={[s.text,{color:'#92373A'}]}>Delete child section</Text></Pressable>}
               </>}
-            </ScrollView>
+            </FormScrollView>
           </View>
         </KeyboardAvoidingView>
       </EdgeBack>
+      </KeyboardViewport>
     </Modal>}
   </View>;
 }
@@ -426,6 +429,15 @@ type Props={
   finish:(name:string)=>void;
 };
 
+function AlbumPreview({landscape,children}:{landscape:boolean;children:React.ReactNode}){
+  if(Platform.OS!=='android')return <View style={[s.preview,landscape&&s.side]}>{children}</View>;
+  return <FormScrollView keyboardShouldPersistTaps="handled"
+    style={landscape?{width:'33%',flexGrow:0}:{flexGrow:0,maxHeight:'68%'}}
+    contentContainerStyle={{flexGrow:1}}>
+    <View style={[s.preview,landscape&&s.side,landscape&&{width:undefined,flexGrow:1}]}>{children}</View>
+  </FormScrollView>;
+}
+
 export function CoverEditor({names,initialName,suggestion,preselected,showChildren,artwork,close,finish}:Props){
   const {height,width}=useWindowDimensions();
   const {records,title,childrenFor,includesMe,save,children,childName,childAlbums}=useAlbums();
@@ -469,6 +481,7 @@ export function CoverEditor({names,initialName,suggestion,preselected,showChildr
   };
   return <Modal visible animationType="fade" onRequestClose={previous}>
     {/* The full-screen modal has its own native view hierarchy on iOS. */}
+    <KeyboardViewport>
     <SafeAreaProvider>
       <SafeAreaView style={s.safe}>
         <EdgeBack style={{flex:1}} back={previous}>
@@ -484,7 +497,7 @@ export function CoverEditor({names,initialName,suggestion,preselected,showChildr
               </Pressable>
             </View>
             <View style={{flex:1,flexDirection:landscape?'row':'column'}}>
-              <View style={[s.preview,landscape&&s.side]}>
+              <AlbumPreview landscape={landscape}>
                 <View style={[s.shadow,{width:preview}]} accessible accessibilityRole="image"
                   accessibilityLabel={pristine?'Original cover':current.name+' cover with '+motif.name}>
                   <Cover name={clean} design={selection}/>
@@ -500,7 +513,7 @@ export function CoverEditor({names,initialName,suggestion,preselected,showChildr
                     <Text style={[s.text,{fontSize:13,color:accent()}]}>{pristine?'Original cover':'Restore original'}</Text>
                   </Pressable>}
                 </View>
-              </View>
+              </AlbumPreview>
               <View style={{flex:1}}>
                 {childAlbums&&initialName!=='Other'&&<Pressable accessibilityRole="button" accessibilityLabel="Choose children" accessibilityState={{expanded}}
                   onPress={()=>expand(!expanded)} style={[s.sectionToggle,{borderColor:accent()+'55'}]}>
@@ -578,6 +591,7 @@ export function CoverEditor({names,initialName,suggestion,preselected,showChildr
         </EdgeBack>
       </SafeAreaView>
     </SafeAreaProvider>
+    </KeyboardViewport>
   </Modal>;
 }
 

@@ -1,4 +1,5 @@
 import React from 'react';
+import {KeyboardViewport} from '../src/components/KeyboardViewport';
 import {Platform} from 'react-native';
 import {createAuthRoots} from '../src/lib/androidAuthRoots';
 import { Stack } from 'expo-router';
@@ -44,7 +45,7 @@ function AccountRoot(){
     // In development without Clerk key, render without auth
     return (
       <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.background }}>
-        <SafeAreaProvider>
+        <KeyboardViewport><SafeAreaProvider>
           <ToastProvider>
             <StatusBar style="dark" />
             <Stack
@@ -58,7 +59,7 @@ function AccountRoot(){
               <Stack.Screen name="sso-callback" options={{ headerShown: false }} />
             </Stack>
           </ToastProvider>
-        </SafeAreaProvider>
+        </SafeAreaProvider></KeyboardViewport>
       </GestureHandlerRootView>
     );
   }
@@ -66,14 +67,14 @@ function AccountRoot(){
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.background }}>
       <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY} tokenCache={tokenCache}>
-        <SafeAreaProvider>
+        <KeyboardViewport><SafeAreaProvider>
           <AuthProvider>
             <ToastProvider>
               <StatusBar style="dark" />
               <AccountRoutes/>
             </ToastProvider>
           </AuthProvider>
-        </SafeAreaProvider>
+        </SafeAreaProvider></KeyboardViewport>
       </ClerkProvider>
     </GestureHandlerRootView>
   );

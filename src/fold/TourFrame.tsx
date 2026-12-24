@@ -7,6 +7,23 @@ import {WebView} from 'react-native-webview';
 
 import {receiveTourMessage,type TourProps} from './tourMessage';
 
+// Android's WebView can focus an input before the IME has resized the page.
+// Reveal it in its own scroll container without restarting the walkthrough.
+const keyboardScript=`
+  (() => {
+    let frame;
+    const reveal = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const field = document.activeElement;
+        if (field?.matches('input, textarea')) field.scrollIntoView({block:'center', inline:'nearest'});
+      });
+    };
+    document.addEventListener('focusin', reveal);
+    window.addEventListener('resize', reveal);
+    window.visualViewport?.addEventListener('resize', reveal);
+  })(); true;`;
+
 export default function TourFrame(props:TourProps) {
   const source=React.useMemo(()=>({html:props.html.replace('__STORE_MODE__',
     sandboxTour?'sandbox':compareTours?'preview':Platform.OS==='ios'?'live':'off')}),[props.html]);
@@ -19,6 +36,7 @@ export default function TourFrame(props:TourProps) {
   return <EdgeBack style={{flex:1}} enabled={!props.hidden&&(nested||!!props.onRootBack)} back={previous}>
     <WebView ref={ref}
       source={source}
+      injectedJavaScript={Platform.OS==='android'?keyboardScript:undefined}
       style={{flex:1, backgroundColor:'#fcf6ef'}}
       originWhitelist={['*']}
       onShouldStartLoadWithRequest={({url})=>url==='about:blank'}

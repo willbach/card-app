@@ -1,3 +1,4 @@
+import {FormScrollView} from '../../src/components/KeyboardViewport';
 import {sampleDrafts,draftLabel,draftError} from '../../src/fold/sampleDrafts';
 import {activateWithDemoScan,holdDemoScan,readEditableScan,readDemoScan,subscribeDemoScan} from '../../src/fold/demoScan';
 import {withPromotion} from '../../src/fold/promotions';
@@ -6,7 +7,7 @@ import {EdgeBack} from '../../src/fold/EdgeBack';
 import {activateWithAlbumChoice,albumReturnUrl,openSampleAlbums,closeSampleAlbums,type FinalStep} from '../../src/fold/tourMessage';
 import Onboarding from '../../src/fold/Onboarding';
 import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, ActivityIndicator, Platform, Image } from 'react-native';
+import { View, Text, StyleSheet, TextInput, Pressable, ActivityIndicator, Platform, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useSignInWithApple, useClerk, useSSO, useSignIn, useSignUp } from '@clerk/clerk-expo';
@@ -256,7 +257,7 @@ function AccountScreen({final,previous}:{final?:FinalStep;previous?:()=>void}) {
             backgroundColor:i===final.count-1?final.color:'#d7c4b8'}}/>)}
       </View>}
       <PageContainer>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content,{flex:undefined,flexGrow:1,paddingVertical:24}]}>
+        <FormScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content,{flex:undefined,flexGrow:1,paddingVertical:24}]}>
           <View style={styles.innerContent}>
             {/* Logo Section */}
             <View style={styles.logoSection}>
@@ -350,7 +351,7 @@ function AccountScreen({final,previous}:{final?:FinalStep;previous?:()=>void}) {
               </Text>
             </View>
           </View>
-        </ScrollView>
+        </FormScrollView>
       </PageContainer>
     </SafeAreaView>
     </EdgeBack>

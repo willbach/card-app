@@ -1,3 +1,4 @@
+import {FormScrollView} from '../components/KeyboardViewport';
 import type {RecipientFormHandle} from './Sending';
 import {keyFor,type RecipientEdit} from './planner';
 import {senderNames} from './senders';
@@ -998,7 +999,7 @@ export default function Scanner({
           <Text style={s.text}>Back</Text>
         </Pressable>
         )}
-      <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={s.wrap}>
+      <FormScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={s.wrap}>
         {stage==='choose'&&choosingType?<>
 
           <HintTarget screen="scan"><Text style={s.title}>What would you like to keep?</Text></HintTarget>
@@ -1235,7 +1236,7 @@ export default function Scanner({
             <Button text="Done" press={onClose} />
           </>
         )}
-      </ScrollView>
+      </FormScrollView>
       {stage==='details'&&<View style={s.saveRow}>
         <Button text={position?'Previous':'Back to scans'} outline press={back}/>
         <Button text={position+1===queued?'Save batch':'Next card'} press={advance}/>

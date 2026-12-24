@@ -1,9 +1,10 @@
+import {FormScrollView} from '../../src/components/KeyboardViewport';
 import {userMessage} from '../../src/lib/userErrors';
 import {LoadError,RetryMessage} from '../../src/components/LoadError';
 import {useAndroidBack} from '../../src/fold/useAndroidBack';
 import {confirmBack} from '../../src/fold/confirmBack';
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -125,7 +126,7 @@ export default function TagOrganizeScreen() {
           <View style={{ width: 24 }} />
         </View>
 
-        <ScrollView
+        <FormScrollView
           style={styles.form}
           contentContainerStyle={styles.formContent}
           showsVerticalScrollIndicator={false}
@@ -174,7 +175,7 @@ export default function TagOrganizeScreen() {
               <Text style={styles.saveButtonText}>Save Changes</Text>
             )}
           </Pressable>
-        </ScrollView>
+        </FormScrollView>
       </PageContainer>
     </SafeAreaView>
   );

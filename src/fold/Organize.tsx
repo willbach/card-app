@@ -1,9 +1,10 @@
+import MemoryDateField from './MemoryDateField';
 import {ageAt,fullDate,artistsOf,creditArtists} from './artwork';
 import ThankTracker,{NoteMode} from './ThankTracker';
 import {changeSenders,individual,statusFor} from './senders';
 import {accent,filled,tinted} from './preferences';
 import React, { useState } from 'react';
-import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SenderPrompts,type CardListProps } from './Sending';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, colors, fonts } from './shared';
@@ -213,7 +214,9 @@ export default function Organize({card, cards, onChange, formRef, onListSave}: P
   const senders = [card.sender, ...(card.additionalSenders ?? [])].map(name=>name.trim().toLowerCase()==='unknown'?'':name);
   const setSenders = ([sender, ...additionalSenders]: string[]) => onChange(changeSenders(card,sender,additionalSenders));
   const field = (key: 'medium'|'title'|'date'|'recipient'|'occasion'|'event'|'relationship'|'memory'|'gift'|'reminder', label:string, placeholder='') =>
-    <View key={key} style={s.field}>
+    key==='date'&&Platform.OS==='android'
+      ? <MemoryDateField key={card.id} label={label} value={card.date} change={date=>patch({date})}/>
+      : <View key={key} style={s.field}>
       <Text style={s.label}>{label}</Text>
       <TextInput value={card[key]??''} accessibilityLabel={label} placeholder={placeholder} placeholderTextColor="#806f67"
         multiline={key==='memory'} maxLength={key==='memory'?4000:key==='date'?10:100}
@@ -250,21 +253,21 @@ export default function Organize({card, cards, onChange, formRef, onListSave}: P
       })}
     </View>
     {field('title','Title','Give this card a title')}
-    <View style={[s.personGroup,{marginTop:-8}]}>
-      <View style={s.row}>
-        <Text style={[s.label,s.expand]}>Sender</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Add sender"
+    <View style={s.personGroup}>
+      <Text style={s.label}>Sender</Text>
+      {senders.map((name,i)=><React.Fragment key={i}>
+        <PeopleField menu={senderMenu} index={i} value={name}
+          change={value=>setSenders(senders.map((n,j)=>i===j?value:n))}
+          remove={senders.length>1?()=>setSenders(senders.filter((_,j)=>j!==i)):undefined}/>
+        {i===0&&<Pressable accessibilityRole="button" accessibilityLabel="Add sender"
           onPress={() => {show(null);setSenders([...senders, '']);}} style={s.addSender}>
           <Ionicons name="add" size={18} color={accent()} />
           <Text style={[s.label,{color:accent()}]}>Add sender</Text>
-        </Pressable>
-      </View>
-      {senders.map((name,i)=><PeopleField key={i} menu={senderMenu} index={i} value={name}
-        change={value=>setSenders(senders.map((n,j)=>i===j?value:n))}
-        remove={senders.length>1?()=>setSenders(senders.filter((_,j)=>j!==i)):undefined}/>)}
+        </Pressable>}
+      </React.Fragment>)}
     </View>
     <Recipient key={card.sent?'sent':'received'} menu={menu} card={card} cards={cards} onChange={onChange}/>
-    <View style={s.row}>{field('date','Date or year','YYYY-MM-DD')}{field('occasion','Occasion','Birthday')}</View>
+    <View style={Platform.OS==='android'?{gap:12}:s.row}>{field('date','Date or year','YYYY-MM-DD')}{field('occasion','Occasion','Birthday')}</View>
     </>}
     {!validDate(card.date)&&<Text style={s.error}>Enter a year or a full date, e.g. 2025 or 2025-12-25.</Text>}
     <View style={{gap:6}}>
@@ -346,7 +349,7 @@ const s=StyleSheet.create({
   personRow:{flexDirection:'row',alignItems:'center',height:52,paddingLeft:13},
   emptyPortrait:{width:30,height:30,borderRadius:15,backgroundColor:'#e2e4d7',justifyContent:'center',alignItems:'center'},
   choosePerson:{flexDirection:'row',alignItems:'center',justifyContent:'flex-end',gap:6,minWidth:44,height:52,paddingRight:13},
-  addSender:{minHeight:44,flexDirection:'row',alignItems:'center',gap:4,paddingHorizontal:5},
+  addSender:{alignSelf:'flex-start',minHeight:44,flexDirection:'row',alignItems:'center',gap:4,paddingHorizontal:5},
   removeSender:{minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center'},
   container:{width:'100%',gap:12,paddingVertical:8},
   heading:{fontFamily:fonts.serif,fontSize:26,color:colors.ink,letterSpacing:-.5},
