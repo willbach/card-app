@@ -23,7 +23,8 @@ module.exports = {
         NSCameraUsageDescription: "Photograph your cards and artwork with the camera.",
         NSPhotoLibraryUsageDescription: "Choose cards, artwork and photos for your collection."
       },
-      buildNumber: "3"
+      version: "1.0.2",
+      buildNumber: "1"
     },
     android: {
       ...(process.env.GOOGLE_SERVICES_JSON ? { googleServicesFile: process.env.GOOGLE_SERVICES_JSON } : {}),
